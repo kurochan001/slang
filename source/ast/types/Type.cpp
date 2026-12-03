@@ -1171,9 +1171,12 @@ std::string Type::toString() const {
 }
 
 size_t Type::hash() const {
-    size_t h = size_t(kind);
     auto& ct = getCanonicalType();
+    size_t h = size_t(ct.kind);
     if (ct.isIntegral()) {
+        // Matching integral types may be spelled as an integer atom or as
+        // a packed array. The class specialization cache compares by isMatching.
+        h = size_t(SymbolKind::PredefinedIntegerType);
         auto& it = ct.as<IntegralType>();
         hash_combine(h, it.isSigned, it.isFourState, it.bitWidth);
     }
