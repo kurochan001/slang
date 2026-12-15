@@ -2156,7 +2156,8 @@ std::span<const Expression* const> PrimitiveInstanceSymbol::getPortConnections()
                     };
 
                     if (!nt0.isBuiltIn() && !nt1.isBuiltIn()) {
-                        if (&nt0 != &nt1)
+                        // A nettype alias matches the nettype it names [6.22.6].
+                        if (&nt0.getCanonicalNetType() != &nt1.getCanonicalNetType())
                             reportDiag();
                     }
                     else if (!nt0.isBuiltIn() || !nt1.isBuiltIn()) {
