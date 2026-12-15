@@ -1238,6 +1238,7 @@ error ConstEvalMethodNotConstant "cannot call class method in a constant express
 error ConstEvalSubroutineNotConstant "'{}' is not callable in a constant expression"
 error ConstEvalFunctionArgDirection "cannot call a function with output, inout, or ref arguments in a constant expression"
 error ConstEvalFunctionInsideGenerate "cannot call a function declared inside a generate block in a constant expression"
+error ConstEvalFunctionCallsInConstant "cannot call '{}' in a constant expression because it calls a function where a constant expression is required"
 error ConstEvalDynamicToFixedSize "cannot assign {} of length {} to {}"
 warning invalid-assoc-index ConstEvalAssociativeIndexInvalid "index {} has x or z bits which is invalid"
 error ConstEvalDisableTarget "disable statement in a constant function cannot target a block that is not currently executing"

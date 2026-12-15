@@ -544,6 +544,50 @@ endmodule
     CHECK(diags[4].code == diag::ConstEvalTaskNotConstant);
 }
 
+TEST_CASE("Constant functions that call functions where constants are required") {
+    auto tree = SyntaxTree::fromText(R"(
+module m;
+    function int g(input int a); return a + 1; endfunction
+    function int h(input int a); return g(a) * 2; endfunction
+    function int f1(input int a); logic [g(6):0] v; v = a; return v; endfunction
+    function int f2(input int a); localparam int L = g(1); return a + L; endfunction
+    function int f3(input int a);
+        begin : b logic [g(2):0] w; w = a; return w; end
+    endfunction
+    function int f4(input int a); return g(3)'(a); endfunction
+    function int f5(input int a); logic [7:0] v; v = a; return v[g(2):0]; endfunction
+    function int f6(input int a); logic [$clog2(8):0] v; v = a; return v; endfunction
+
+    localparam int q = h(2);
+    localparam int p1 = f1(5);
+    localparam int p2 = f2(5);
+    localparam int p3 = f3(5);
+    localparam int p4 = f4(5);
+    localparam int p5 = f5(5);
+    localparam int p6 = f6(5);
+    int x = f1(5);
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    // The other diagnostics are warnings about the widths of the locals.
+    SmallVector<DiagCode> errors;
+    for (auto& diag : compilation.getAllDiagnostics()) {
+        if (diag.isError())
+            errors.push_back(diag.code);
+    }
+
+    REQUIRE(errors.size() == 5);
+    for (auto code : errors)
+        CHECK(code == diag::ConstEvalFunctionCallsInConstant);
+
+    auto& m = compilation.getRoot().lookupName<InstanceSymbol>("m").body;
+    CHECK(m.find<ParameterSymbol>("q").getValue().integer() == 6);
+    CHECK(m.find<ParameterSymbol>("p6").getValue().integer() == 5);
+}
+
 TEST_CASE("Void function calls inside constant functions") {
     auto tree = SyntaxTree::fromText(R"(
 module m;

@@ -138,6 +138,15 @@ public:
         return flags.has(MethodFlags::Virtual | MethodFlags::Extends) || overrides != nullptr;
     }
 
+    /// The first call of a function found in a context of this subroutine's body
+    /// that requires a constant expression, if any. Such a subroutine is not a
+    /// constant function [13.4.3].
+    mutable SourceRange callInConstantContext;
+
+    /// Set once the declarations and statements of the body have been bound, so
+    /// that every such call has been found.
+    mutable bool constantContextsBound = false;
+
     void serializeTo(ASTSerializer& serializer) const;
 
     static std::pair<SubroutineSymbol*, bool> fromSyntax(
