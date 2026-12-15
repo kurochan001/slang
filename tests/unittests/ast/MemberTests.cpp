@@ -2604,6 +2604,25 @@ endmodule
         CHECK(diag.code == diag::ImplicitNet);
 }
 
+TEST_CASE("Specparams of a specify block used in timing check conditions") {
+    auto tree = SyntaxTree::fromText(R"(
+module m(input clk, d, en, output q);
+    specify
+        specparam S = 1'b1, L = 3;
+        (clk => q) = L;
+        $setup(d, posedge clk &&& (en != S), L);
+        $hold(posedge clk, d &&& (en == F), 1);
+        specparam F = 1'b0;
+    endspecify
+    assign q = d;
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+    NO_COMPILATION_ERRORS;
+}
+
 TEST_CASE("Specify path dup warnings") {
     auto tree = SyntaxTree::fromText(R"(
 module m(input a, clk, reset, [3:0] c, output b, out, [3:0] q, d);
