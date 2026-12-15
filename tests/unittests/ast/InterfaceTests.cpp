@@ -841,6 +841,34 @@ endmodule
     CHECK(diags[0].code == diag::WildcardPortGenericIface);
 }
 
+TEST_CASE("Implicit named connection to generic interface port") {
+    auto tree = SyntaxTree::fromText(R"(
+interface I;
+endinterface
+
+module m(interface a);
+endmodule
+
+module n(I a);
+endmodule
+
+module top;
+    I a();
+    m m1(.a(a));
+    m m2(.a);
+    n n1(.a);
+    n n2(.*);
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() == 1);
+    CHECK(diags[0].code == diag::ImplicitNamedPortGenericIface);
+}
+
 TEST_CASE("Top-level iface port array index regress") {
     auto tree = SyntaxTree::fromText(R"(
 interface J;

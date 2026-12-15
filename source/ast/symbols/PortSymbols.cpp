@@ -1322,8 +1322,13 @@ private:
             return emptyConnection(port);
         }
 
-        if (isWildcard && port.isGeneric) {
-            auto& diag = scope.addDiag(diag::WildcardPortGenericIface, range) << port.name;
+        // Neither kind of implicit connection can reference a generic interface;
+        // it needs an explicit named connection [25.3.3].
+        if (port.isGeneric) {
+            auto& diag = scope.addDiag(isWildcard ? diag::WildcardPortGenericIface
+                                                  : diag::ImplicitNamedPortGenericIface,
+                                       range)
+                         << port.name;
             diag.addNote(diag::NoteDeclarationHere, port.location);
         }
 
