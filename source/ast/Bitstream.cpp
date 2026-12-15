@@ -133,7 +133,13 @@ static DynamicSize dynamicBitstreamSize(const Type& type, BitstreamSizeMode mode
     }
     else if (type.isClass()) {
         auto& ct = type.getCanonicalType().as<ClassType>();
-        SLANG_ASSERT(!ct.hasCycles());
+        if (ct.hasCycles()) {
+            // Only a stream takes a class whose members lead back to it, and the chain of
+            // objects it streams can have any length.
+            SLANG_ASSERT(inStream);
+            return {1, 0, true};
+        }
+
         for (auto& prop : ct.properties()) {
             if (!handleField(prop))
                 return {};
