@@ -5841,3 +5841,62 @@ endmodule
     CHECK(diags[6].code == diag::BadSetMembershipType);
     CHECK(diags[7].code == diag::BadSetMembershipType);
 }
+
+TEST_CASE("A real context does not widen shortreal operators") {
+    // The type of an expression depends only on its operands [11.8.1]; a shortreal
+    // operand of a real operator [11.8.2], or a shortreal expression assigned to a
+    // real [6.12.1], is evaluated as shortreal and then converted. 2**24 + 1 does
+    // not fit in a shortreal, so it rounds to 2**24 there.
+    auto tree = SyntaxTree::fromText(R"(
+module m;
+    localparam shortreal z = 0.0;
+    localparam shortreal o = 1.0;
+    localparam int n = 16777217;
+    localparam real r = 16777217.0;
+    localparam real a = z + n;
+    localparam real b = (z + n) + 0.5;
+    localparam real c = 0.5 + (1'b0 ? z : n);
+    localparam real d = -(o * n);
+    localparam real e = real'(z + n);
+    localparam real f = z + real'(n);
+    localparam real g = r + (z + n);
+    localparam shortreal h = r + 0.5;
+    localparam real i = fn(z + n);
+
+    function automatic real fn(real x);
+        return x;
+    endfunction
+
+    shortreal zv;
+    int nv;
+    real v = zv + nv;
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    // Mixing the operand types only warns.
+    for (auto& d : compilation.getAllDiagnostics())
+        CHECK(!d.isError());
+
+    auto& root = compilation.getRoot();
+    auto value = [&](std::string_view name) {
+        return root.lookupName<ParameterSymbol>("m."s + std::string(name)).getValue();
+    };
+    CHECK(value("a").real() == 16777216.0);
+    CHECK(value("b").real() == 16777216.5);
+    CHECK(value("c").real() == 16777216.5);
+    CHECK(value("d").real() == -16777216.0);
+    CHECK(value("e").real() == 16777216.0);
+    CHECK(value("f").real() == 16777217.0);
+    CHECK(value("g").real() == 33554433.0);
+    CHECK(value("h").shortReal() == 16777218.0f);
+    CHECK(value("i").real() == 16777216.0);
+
+    auto& init = *root.lookupName<VariableSymbol>("m.v").getInitializer();
+    REQUIRE(init.kind == ExpressionKind::Conversion);
+    auto& op = init.as<ConversionExpression>().operand();
+    CHECK(op.kind == ExpressionKind::BinaryOp);
+    CHECK(op.type->toString() == "shortreal");
+}

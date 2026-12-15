@@ -193,12 +193,17 @@ struct Expression::PropagationVisitor {
         }
 
         // If the new type is equivalent to the old type, there's no need for a
-        // conversion. Otherwise if both types are integral or both are real, we have to
-        // check if the conversion should be pushed further down the tree. Otherwise we
-        // should insert the implicit conversion here.
+        // conversion. Otherwise if both types are integral, we have to check if the
+        // conversion should be pushed further down the tree. Otherwise we should
+        // insert the implicit conversion here.
+        //
+        // A floating type is only pushed down into an expression of an equivalent
+        // floating type. The type of a shortreal expression depends only on its
+        // operands, not on its context [11.8.1], so in a real context it is evaluated
+        // as shortreal and then converted, like any other operand that is not real [11.8.2].
         bool needConversion = !newType.isEquivalent(*expr.type);
         if constexpr (requires { expr.propagateType(context, newType, opRange, conversionKind); }) {
-            if ((newType.isFloating() && expr.type->isFloating()) ||
+            if ((newType.isFloating() && expr.type->isFloating() && !needConversion) ||
                 (newType.isIntegral() && expr.type->isIntegral()) || newType.isString() ||
                 expr.kind == ExpressionKind::ValueRange) {
 
