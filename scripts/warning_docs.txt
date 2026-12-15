@@ -2250,8 +2250,9 @@ endmodule
 ```
 
 -Wclockvar-target-assign
-The LRM explicitly prohibits writing to a variable with a continuous assignment when
-it is associated with an output clockvar. Some tools accept this construct with a warning.
+The LRM explicitly prohibits writing to a variable with a continuous assignment, a
+procedural continuous assignment (assign or force), or a primitive when it is associated
+with an output clockvar. Some tools accept this construct with a warning.
 ```
 module m(input clk);
     int j;

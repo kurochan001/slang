@@ -1335,6 +1335,7 @@ error MismatchedUserDefPortDir "user-defined nettype '{}' on one side of this co
 error UserDefPortTwoSided "user-defined nettype '{}' of the port does not match '{}' of the connection"
 error UserDefPortMixedConcat "cannot mix and match nets with user-defined nettypes in port concatenation (see '{}' and '{}')"
 warning clockvar-target-assign ClockVarTargetAssign "cannot write to '{}' with a continuous assignment since it's associated with an output clocking signal"
+warning clockvar-target-assign ClockVarTargetProcAssign "cannot write to '{}' with a procedural continuous assignment since it's associated with an output clocking signal"
 note NoteRequiredHere "required here"
 note NoteClockHere "clock here"
 note NotePortConnHere "from port connection here"
