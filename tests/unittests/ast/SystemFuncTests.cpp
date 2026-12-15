@@ -1194,6 +1194,65 @@ endmodule
     CHECK(diags[0].code == diag::AssociativeWildcardNotAllowed);
 }
 
+TEST_CASE("Associative array traversal method index argument types") {
+    auto tree = SyntaxTree::fromText(R"(
+module m;
+    typedef enum {A, B} e_t;
+    typedef struct packed { logic [3:0] hi, lo; } ps_t;
+    int aa[int];
+    int ab[byte];
+    int ae[e_t];
+    int r, i;
+
+    bit [7:0] n8;
+    logic [7:0] l8;
+    longint w;
+    ps_t ps;
+    bit [7:0] arr8[2];
+    struct { bit [3:0] f; } us;
+
+    e_t e;
+    real rl;
+    string s;
+    const int ci = 1;
+
+    initial begin
+        // Integral arguments of other sizes are allowed.
+        r = aa.first(n8);
+        r = aa.last(l8);
+        r = aa.next(w);
+        r = aa.prev(ps);
+        r = aa.first(arr8[1]);
+        r = aa.first(us.f);
+        r = ab.first(i);
+        r = ae.first(e);
+
+        // These are not.
+        r = aa.first(e);
+        r = ae.first(i);
+        r = aa.first(rl);
+        r = aa.first(s);
+        r = aa.first(ci);
+        r = aa.first(n8 + 1);
+        r = aa.first(n8[3:0]);
+    end
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() == 7);
+    CHECK(diags[0].code == diag::RefTypeMismatch);
+    CHECK(diags[1].code == diag::RefTypeMismatch);
+    CHECK(diags[2].code == diag::RefTypeMismatch);
+    CHECK(diags[3].code == diag::RefTypeMismatch);
+    CHECK(diags[4].code == diag::ConstVarToRef);
+    CHECK(diags[5].code == diag::InvalidRefArg);
+    CHECK(diags[6].code == diag::InvalidRefArg);
+}
+
 TEST_CASE("std package lookups") {
     auto tree = SyntaxTree::fromText(R"(
 module m;
