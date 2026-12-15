@@ -2557,6 +2557,45 @@ void ReplicationExpression::serializeTo(ASTSerializer& serializer) const {
     serializer.write("concat", concat());
 }
 
+// A null class handle is skipped by both pack and unpack [11.4.14.1, 11.4.14.3],
+// so the bits that a stream operand holding a handle adds are known only at run time.
+static bool holdsClassHandle(const Type& type) {
+    auto& ct = type.getCanonicalType();
+    if (ct.isClass())
+        return true;
+
+    if (ct.isUnpackedArray())
+        return holdsClassHandle(*ct.getArrayElementType());
+
+    if (ct.isUnpackedStruct()) {
+        for (auto field : ct.as<UnpackedStructType>().fields) {
+            if (holdsClassHandle(field->getType()))
+                return true;
+        }
+    }
+    return false;
+}
+
+// The bits of a stream operand that are known at compile time: a class handle
+// adds none, as a dynamically sized array adds none.
+static uint64_t knownStreamWidth(const Type& type) {
+    auto& ct = type.getCanonicalType();
+    if (!holdsClassHandle(ct))
+        return ct.getBitstreamWidth();
+
+    if (ct.kind == SymbolKind::FixedSizeUnpackedArrayType) {
+        auto& fsua = ct.as<FixedSizeUnpackedArrayType>();
+        return knownStreamWidth(fsua.elementType) * fsua.range.width();
+    }
+
+    uint64_t width = 0;
+    if (ct.isUnpackedStruct()) {
+        for (auto field : ct.as<UnpackedStructType>().fields)
+            width += knownStreamWidth(field->getType());
+    }
+    return width;
+}
+
 Expression& StreamingConcatenationExpression::fromSyntax(
     Compilation& comp, const StreamingConcatenationExpressionSyntax& syntax,
     const ASTContext& context, const Type* assignmentTarget) {
@@ -2684,7 +2723,7 @@ Expression& StreamingConcatenationExpression::fromSyntax(
             }
         }
         else {
-            argWidth = argType->getBitstreamWidth();
+            argWidth = knownStreamWidth(*argType);
         }
 
         bitstreamWidth += argWidth;
@@ -2791,7 +2830,8 @@ bool StreamingConcatenationExpression::isFixedSize() const {
                 return false;
         }
         else {
-            if (!stream.operand->type->isFixedSize())
+            auto& type = *stream.operand->type;
+            if (!type.isFixedSize() || holdsClassHandle(type))
                 return false;
         }
     }
