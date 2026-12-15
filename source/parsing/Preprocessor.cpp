@@ -712,6 +712,10 @@ Trivia Preprocessor::handleIncludeDirective(Token directive) {
         bool isSystem = path[0] == '<';
         path = path.substr(1, path.length() - (hasClosingDelim ? 2 : 1));
 
+        // An absolute path can only be given in the double quote form [22.4].
+        if (isSystem && std::filesystem::path(path).is_absolute())
+            addDiag(diag::IncludeAbsolutePathBrackets, fileName.range());
+
         SourceBuffer sourceBuffer;
         if (includeDepth >= options.maxIncludeDepth) {
             addDiag(diag::ExceededMaxIncludeDepth, fileName.range());
