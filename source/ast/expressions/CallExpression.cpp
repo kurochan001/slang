@@ -14,7 +14,9 @@
 #include "slang/ast/expressions/AssignmentExpressions.h"
 #include "slang/ast/expressions/MiscExpressions.h"
 #include "slang/ast/expressions/SelectExpressions.h"
+#include "slang/ast/symbols/BlockSymbols.h"
 #include "slang/ast/symbols/ClassSymbols.h"
+#include "slang/ast/symbols/ParameterSymbols.h"
 #include "slang/ast/symbols/SubroutineSymbols.h"
 #include "slang/diagnostics/ConstEvalDiags.h"
 #include "slang/diagnostics/ExpressionsDiags.h"
@@ -783,6 +785,30 @@ ConstantValue CallExpression::evalImpl(EvalContext& context) const {
     }
 
     const SubroutineSymbol& symbol = *std::get<0>(subroutine);
+
+    // A call evaluated outside of any function frame, in a context that requires
+    // a constant expression within the body of a function, is written in that
+    // function, which is then not a constant function [13.4.3]. The types of the
+    // formal arguments are looked up before the body's declarations; calls there
+    // are left alone.
+    if (!context.inFunction() && context.flags.has(EvalFlags::RequireConstant)) {
+        auto scope = context.astCtx.scope.get();
+        bool inBlock = false;
+        while (scope->asSymbol().kind == SymbolKind::StatementBlock) {
+            scope = scope->asSymbol().getParentScope();
+            inBlock = true;
+        }
+
+        if (auto& outer = scope->asSymbol(); outer.kind == SymbolKind::Subroutine) {
+            auto& outerSub = outer.as<SubroutineSymbol>();
+            auto args = outerSub.getArguments();
+            const bool inBody = inBlock || args.empty() ||
+                                context.astCtx.getLocation().getIndex() > args.back()->getIndex();
+            if (inBody && !outerSub.callInConstantContext.start())
+                outerSub.callInConstantContext = sourceRange;
+        }
+    }
+
     if (!checkConstant(context, symbol, sourceRange))
         return nullptr;
 
@@ -1030,6 +1056,23 @@ bool CallExpression::isEquivalentImpl(const CallExpression& rhs) const {
                               });
 }
 
+// Binds the types of the declarations in a subroutine body and the values of its
+// parameters, including those of nested blocks.
+static void bindDeclarations(const Scope& scope) {
+    for (auto& member : scope.members()) {
+        if (member.kind == SymbolKind::FormalArgument)
+            continue;
+
+        if (auto declaredType = member.getDeclaredType())
+            declaredType->getType();
+
+        if (member.kind == SymbolKind::Parameter)
+            member.as<ParameterSymbol>().getValue();
+        else if (member.kind == SymbolKind::StatementBlock)
+            bindDeclarations(member.as<StatementBlockSymbol>());
+    }
+}
+
 bool CallExpression::checkConstant(EvalContext& context, const SubroutineSymbol& subroutine,
                                    SourceRange range) {
     if (context.flags.has(EvalFlags::IsScript))
@@ -1067,6 +1110,22 @@ bool CallExpression::checkConstant(EvalContext& context, const SubroutineSymbol&
     SLANG_ASSERT(scope);
     if (scope->asSymbol().kind == SymbolKind::GenerateBlock) {
         context.addDiag(diag::ConstEvalFunctionInsideGenerate, range);
+        return false;
+    }
+
+    // A constant function shall not call functions in a context that requires a
+    // constant expression [13.4.3]. Those contexts are evaluated as the body is
+    // bound, which marks the subroutine, so bind all of it first.
+    if (!subroutine.constantContextsBound && !context.getCompilation().isFrozen()) {
+        subroutine.constantContextsBound = true;
+        subroutine.getBody();
+        bindDeclarations(subroutine);
+    }
+
+    if (subroutine.callInConstantContext.start()) {
+        auto& diag = context.addDiag(diag::ConstEvalFunctionCallsInConstant, range);
+        diag << subroutine.name;
+        diag.addNote(diag::NoteReferencedHere, subroutine.callInConstantContext);
         return false;
     }
 
