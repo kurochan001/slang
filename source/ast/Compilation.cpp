@@ -1988,11 +1988,14 @@ Diagnostic& Compilation::addDiag(Diagnostic diag) {
         return true;
     };
 
-    // Filter out diagnostics that came from inside an uninstantiated generate block.
+    // Filter out diagnostics that came from inside an uninstantiated generate block,
+    // except for duplicate names: an identifier declares only one item within a scope,
+    // and for generate blocks that holds whether or not they are instantiated [23.9].
     SLANG_ASSERT(diag.symbol);
     SLANG_ASSERT(diag.location);
 
-    if (!isInstantiated(diag.symbol)) {
+    if (!isInstantiated(diag.symbol) && diag.code != diag::Redefinition &&
+        diag.code != diag::RedefinitionDifferentType) {
         if (!hasFlag(CompilationFlags::ElaborateUninstantiated) ||
             !shouldReportUninstantiatedDiag(diag.code)) {
             return suppressDiag();
