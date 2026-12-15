@@ -582,6 +582,7 @@ error ConfigInstanceWrongTop "config instance path must start with one of the ce
 error ConfigInstanceRangeSelect "only a single generate loop iteration can be selected in a config instance path"
 error ConfigDupTop "config design specifies more than one top cell named '{}'"
 error ConfigOverrideTop "config rule can't override a top cell with a different target"
+error ConfigCellPackage "a configuration cannot change the binding of package '{}'"
 error ConfigInstanceUnderOtherConfig "config instance rule applies to an instance that is within a hierarchy specified by another config"
 error ConfigParamsForPrimitive "cannot provide parameter assignments for primitive instance"
 error ConfigParamHierarchicalTerm "a hierarchical name in a configuration parameter override must be the only term of its expression"
