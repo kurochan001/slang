@@ -2538,7 +2538,7 @@ module m(input a, clk, reset, [3:0] c, output b, out, [3:0] q, d);
         if (reset && clk)
             (posedge clk => (q[1] : data)) = (15, 8);
 
-        // This is a dup because of the select range
+        // This is an error because of the select range
         if (~reset && ~clk)
             (negedge clk *> (q[2:1] : data)) = (6, 2);
 
@@ -2559,9 +2559,9 @@ endmodule
     CHECK(diags[0].code == diag::DupTimingPath);
     CHECK(diags[1].code == diag::DupTimingPath);
     CHECK(diags[2].code == diag::DupTimingPath);
-    CHECK(diags[3].code == diag::DupTimingPath);
+    CHECK(diags[3].code == diag::EdgePathSelectMismatch);
     CHECK(diags[4].code == diag::DupTimingPath);
-    CHECK(diags[5].code == diag::DupTimingPath);
+    CHECK(diags[5].code == diag::IfNoneUnconditionalPath);
 }
 
 TEST_CASE("Duplicate timing paths with parallel bit pairing") {
@@ -2594,6 +2594,66 @@ endmodule
     CHECK(sm.getLineNumber(diags[0].location) == 6);
     CHECK(sm.getLineNumber(diags[1].location) == 7);
     CHECK(sm.getLineNumber(diags[2].location) == 10);
+}
+
+TEST_CASE("Illegal duplicate edge-sensitive and ifnone paths") {
+    auto tree = SyntaxTree::fromText(R"(
+module m(input clk, rst, en, a, b, input [3:0] d, output [3:0] p, q, r, s, output x, y, z);
+    specify
+        // The entire port under both conditions is fine.
+        if (rst) (posedge clk *> (p : d)) = (2, 3);
+        if (!rst) (posedge clk *> (p : d)) = (4, 5);
+
+        // A part-select and a bit-select of the same port are not.
+        if (rst) (posedge clk *> (q[3:0] : d)) = (2, 3);
+        if (!rst) (posedge clk *> (q[0] : d)) = (4, 5);
+
+        // Unique edges, unique conditions, or both are fine.
+        if (en) (posedge clk => (r[0] : a)) = (2, 3);
+        (negedge clk => (r[0] : a)) = (4, 5);
+        if (!en) (posedge clk => (r[0] : a)) = (6, 7);
+
+        // The same edge and condition again is not.
+        if (en) (posedge clk => (r[0] : a)) = (8, 9);
+
+        // Nor the same edge without any condition.
+        (posedge clk => (s[1] : a)) = 1;
+        (posedge clk => (s[1] : a)) = 2;
+
+        // ifnone with conditional paths is fine.
+        if (a) (b => x) = (1, 1);
+        ifnone (b => x) = (2, 2);
+        if (a) (posedge clk => (y +: b)) = (1, 1);
+        ifnone (clk => y) = (2, 2);
+
+        // ifnone with an unconditional path for the same module path is not.
+        ifnone (b => z) = (2, 2);
+        (b => z) = (1, 1);
+
+        // Two unconditional simple paths are still just a warning.
+        (a => z) = 1;
+        (a => z) = 2;
+    endspecify
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() == 5);
+    CHECK(diags[0].code == diag::EdgePathSelectMismatch);
+    CHECK(diags[1].code == diag::EdgePathNotUnique);
+    CHECK(diags[2].code == diag::EdgePathNotUnique);
+    CHECK(diags[3].code == diag::IfNoneUnconditionalPath);
+    CHECK(diags[4].code == diag::DupTimingPath);
+
+    auto& sm = *compilation.getSourceManager();
+    CHECK(sm.getLineNumber(diags[0].location) == 10);
+    CHECK(sm.getLineNumber(diags[1].location) == 18);
+    CHECK(sm.getLineNumber(diags[2].location) == 22);
+    CHECK(sm.getLineNumber(diags[3].location) == 32);
+    CHECK(sm.getLineNumber(diags[4].location) == 36);
 }
 
 TEST_CASE("Invalid pulse style warning") {
