@@ -1209,29 +1209,31 @@ static const MethodPrototypeSymbol* findModportImport(const LookupResult& result
 
     // The path names the modport right before the subroutine, unless the
     // modport comes from an interface port, in which case the path holds the
-    // port and then only array elements of the interface it connects to.
+    // port and then only array elements of the interface it connects to. The
+    // port comes first when the call is in the port's own scope, and after the
+    // path to it when the call names the port hierarchically (u.p.f()).
     const Scope* modport = nullptr;
     if (auto prev = path[path.size() - 2].symbol; prev->kind == SymbolKind::Modport) {
         modport = &prev->as<ModportSymbol>();
     }
-    else if (path[0].symbol->kind == SymbolKind::InterfacePort) {
-        auto portModport = path[0].symbol->as<InterfacePortSymbol>().getConnection().second;
-        if (!portModport)
+    else {
+        size_t portIndex = path.size() - 2;
+        while (portIndex > 0 && !std::holds_alternative<std::string_view>(path[portIndex].selector))
+            portIndex--;
+
+        auto port = path[portIndex].symbol;
+        if (port->kind != SymbolKind::InterfacePort)
             return nullptr;
 
-        for (size_t i = 1; i < path.size() - 1; i++) {
-            if (std::holds_alternative<std::string_view>(path[i].selector))
-                return nullptr;
-        }
+        auto portModport = port->as<InterfacePortSymbol>().getConnection().second;
+        if (!portModport)
+            return nullptr;
 
         // The modport of the interface instance that the subroutine belongs to.
         auto sym = sub.getParentScope()->find(portModport->name);
         if (!sym || sym->kind != SymbolKind::Modport)
             return nullptr;
         modport = &sym->as<ModportSymbol>();
-    }
-    else {
-        return nullptr;
     }
 
     // Look in the name map; find() would return the subroutine, not the prototype.
