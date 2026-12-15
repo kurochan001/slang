@@ -69,11 +69,11 @@ ER VariableDeclStatement::evalImpl(EvalContext& context) const {
         return ER::Fail;
 
     // Static variables retain their values across calls at runtime, which
-    // constant evaluation doesn't model (their initializers are skipped).
-    // That's the defined behavior for constant function calls, but when
-    // we're only speculatively evaluating an expression that isn't required
-    // to be constant, the result would not match the runtime value, so
-    // give up instead.
+    // constant evaluation doesn't model: each constant function call starts
+    // them from their initial values [13.4.3]. That's the defined behavior
+    // for constant function calls, but when we're only speculatively
+    // evaluating an expression that isn't required to be constant, the
+    // result would not match the runtime value, so give up instead.
     if (symbol.lifetime == VariableLifetime::Static) {
         if (!context.flags.has(EvalFlags::RequireConstant))
             return ER::Fail;
@@ -85,9 +85,19 @@ ER VariableDeclStatement::evalImpl(EvalContext& context) const {
     // Figure out the initial value for the variable.
     ConstantValue initial;
     if (auto initializer = symbol.getInitializer()) {
-        // Initialization of static variables is skipped in constant functions.
-        // This is confusing so issue a warning.
+        // A static variable is initialized once, before simulation starts,
+        // so an initializer that reads the arguments or other variables of
+        // this call would not see the values it sees at runtime. Skip those
+        // initializers, and issue a warning since that's confusing.
+        bool readsLocals = false;
         if (symbol.lifetime == VariableLifetime::Static && !initializer->bad()) {
+            initializer->visitSymbolReferences([&](const Expression&, const Symbol& sym) {
+                if (sym.isValue() && context.findLocal(&sym.as<ValueSymbol>()))
+                    readsLocals = true;
+            });
+        }
+
+        if (readsLocals) {
             context.addDiag(diag::ConstEvalStaticSkipped, initializer->sourceRange);
         }
         else {

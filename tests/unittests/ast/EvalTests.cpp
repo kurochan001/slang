@@ -2491,7 +2491,7 @@ TEST_CASE("Array query functions") {
     NO_SESSION_ERRORS;
 }
 
-TEST_CASE("Static variables aren't initialized in consteval") {
+TEST_CASE("Static variables start from their initializers in each constant call") {
     ScriptSession session;
 
     session.eval(R"(
@@ -2500,9 +2500,21 @@ function int foo;
     return ++j;
 endfunction
 )");
+    session.eval(R"(
+function int bar(int a);
+    static int k = a + 1;
+    return k;
+endfunction
+)");
     session.eval("localparam int i = foo();");
+    session.eval("localparam int i2 = foo();");
+    session.eval("localparam int b = bar(5);");
 
-    CHECK(session.eval("i").integer() == 1);
+    CHECK(session.eval("i").integer() == 2);
+    CHECK(session.eval("i2").integer() == 2);
+
+    // An initializer that reads the call's arguments is still skipped.
+    CHECK(session.eval("b").integer() == 0);
 
     auto diags = session.getDiagnostics();
     REQUIRE(diags.size() == 1);
@@ -2571,8 +2583,8 @@ module m;
   logic [f():0] dim;
   logic [7:0] rep = {f(){1'b1}};
 
-  if (f() == 1) begin : g1 end
-  case (f()) 1: begin : g2 end endcase
+  if (f() == 6) begin : g1 end
+  case (f()) 6: begin : g2 end endcase
   for (genvar i = 0; i < f(); i++) begin : g3 end
 
   $info("%0d", f());
@@ -2582,15 +2594,13 @@ endmodule
     Compilation compilation;
     compilation.addSyntaxTree(tree);
 
-    // The skipped-initializer warnings are all deduplicated to one location.
     auto& diags = compilation.getAllDiagnostics();
-    REQUIRE(diags.size() == 2);
-    CHECK(diags[0].code == diag::ConstEvalStaticSkipped);
-    CHECK(diags[1].code == diag::InfoTask);
+    REQUIRE(diags.size() == 1);
+    CHECK(diags[0].code == diag::InfoTask);
 
     auto& m = compilation.getRoot().lookupName<InstanceSymbol>("m").body;
-    CHECK(m.find<ParameterSymbol>("p").getValue().integer() == 1);
-    CHECK(m.find<VariableSymbol>("dim").getType().getBitWidth() == 2);
+    CHECK(m.find<ParameterSymbol>("p").getValue().integer() == 6);
+    CHECK(m.find<VariableSymbol>("dim").getType().getBitWidth() == 7);
     CHECK(m.find("g1"));
     CHECK(m.find("g2"));
     CHECK(m.find("g3"));
