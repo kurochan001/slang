@@ -337,6 +337,16 @@ void CovergroupType::inheritMembers(function_ref<void(const Symbol&)> insertCB) 
     arguments = baseCG.getArguments();
     event = baseCG.event;
 
+    // Our crosses are deferred members that are not in the name map yet,
+    // so collect their names from the syntax.
+    SmallSet<std::string_view, 4> crossNames;
+    for (auto member : cds.members) {
+        if (member->kind == SyntaxKind::CoverCross) {
+            if (auto label = member->as<CoverCrossSyntax>().label)
+                crossNames.emplace(label->name.valueText());
+        }
+    }
+
     // We have the base group -- inherit all of the members from it.
     auto& scopeNameMap = body.getUnelaboratedNameMap();
     for (auto& member : baseCG.getBody().members()) {
@@ -352,6 +362,10 @@ void CovergroupType::inheritMembers(function_ref<void(const Symbol&)> insertCB) 
         const Symbol* toWrap = &member;
         if (member.kind == SymbolKind::TransparentMember)
             toWrap = &member.as<TransparentMemberSymbol>().wrapped;
+
+        // A cross with the same name as a base cross overrides it [19.4.1].
+        if (toWrap->kind == SymbolKind::CoverCross && crossNames.contains(member.name))
+            continue;
 
         // All symbols get inserted into the beginning of the scope using the
         // provided insertion callback. We insert them as TransparentMemberSymbols

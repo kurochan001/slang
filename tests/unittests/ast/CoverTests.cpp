@@ -3,6 +3,7 @@
 
 #include "Test.h"
 
+#include "slang/ast/symbols/ClassSymbols.h"
 #include "slang/ast/symbols/CompilationUnitSymbols.h"
 #include "slang/ast/symbols/CoverSymbols.h"
 #include "slang/ast/symbols/InstanceSymbols.h"
@@ -862,6 +863,78 @@ endclass
     Compilation compilation(options);
     compilation.addSyntaxTree(tree);
     NO_COMPILATION_ERRORS;
+}
+
+TEST_CASE("v1800-2023: derived covergroup cross overrides") {
+    // A cross with the same name as a cross of the base covergroup
+    // overrides it [19.4.1], also through an intermediate class.
+    auto options = optionsFor(LanguageVersion::v1800_2023);
+    auto tree = SyntaxTree::fromText(R"(
+class base;
+    bit [1:0] v;
+    bit f;
+    covergroup cg;
+        cv: coverpoint v;
+        cf: coverpoint f;
+        vf: cross cv, cf;
+    endgroup
+    function new();
+        cg = new;
+    endfunction
+endclass
+
+class mid extends base;
+    covergroup extends cg;
+        cv: coverpoint v { bins low = {[0:2]}; }
+        ca: coverpoint v;
+    endgroup
+    function new();
+        super.new();
+    endfunction
+endclass
+
+class leaf extends mid;
+    covergroup extends cg;
+        vf: cross cv, cf;
+        cf: cross cv, ca;
+    endgroup
+    function new();
+        super.new();
+    endfunction
+endclass
+
+class other extends base;
+    covergroup extends cg;
+        vf: cross cv, cf;
+    endgroup
+    function new();
+        super.new();
+    endfunction
+endclass
+)",
+                                     options);
+
+    Compilation compilation(options);
+    compilation.addSyntaxTree(tree);
+
+    // A cross does not override a coverpoint of the same name.
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() == 1);
+    CHECK(diags[0].code == diag::Redefinition);
+
+    auto getBody = [&](std::string_view className) -> const Scope& {
+        auto& ct = compilation.getRoot().compilationUnits[0]->lookupName<ClassType>(className);
+        auto& cg = ct.find("cg")->as<ClassPropertySymbol>().getType();
+        return cg.as<CovergroupType>().getBody();
+    };
+
+    // The cross of leaf is its own and crosses the cv of mid.
+    auto& leafBody = getBody("leaf");
+    auto& vf = leafBody.find("vf")->as<CoverCrossSymbol>();
+    CHECK(vf.getParentScope() == &leafBody);
+    REQUIRE(vf.targets.size() == 2);
+    CHECK(vf.targets[0]->getParentScope() == &getBody("mid"));
+    CHECK(vf.targets[1]->getParentScope() == &getBody("base"));
 }
 
 TEST_CASE("Covergroup missing base") {
