@@ -865,6 +865,49 @@ endmodule
     CHECK(diags[8].code == diag::InvalidSyntaxInEventExpr);
 }
 
+TEST_CASE("Event formal used outside an event expression in a declaration") {
+    auto tree = SyntaxTree::fromText(R"(
+module m;
+    logic clk, a, b;
+
+    // Uses as a clocking event are fine, also through another instance.
+    sequence s_ev(event ev);
+        @(ev) a ##1 b;
+    endsequence
+    sequence s_fwd(event ev);
+        s_ev(ev);
+    endsequence
+    property p_ev(event ev);
+        @(ev) a |=> b;
+    endproperty
+
+    // Checker formals are not affected.
+    checker c_inner(event ck, logic x);
+        cover property (@ck x);
+    endchecker
+    checker c_outer(event ck, logic x);
+        c_inner inner(ck, x);
+    endchecker
+
+    // Uses as a Boolean are not, even without any instance.
+    sequence s_bad(event ev);
+        a ##1 ev;
+    endsequence
+    property p_bad(event ev);
+        @(posedge clk) ev |-> b;
+    endproperty
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() == 2);
+    CHECK(diags[0].code == diag::EventExprAssertionArg);
+    CHECK(diags[1].code == diag::EventExprAssertionArg);
+}
+
 TEST_CASE("Parenthesized sequence and property operators in event expr args") {
     auto tree = SyntaxTree::fromText(R"(
 logic x,y,clk;
