@@ -2898,10 +2898,12 @@ endinterface
 
 module m;
     localparam int foo = 3;
-    if (1) begin : asdf
-        Iface i[foo]();
-    end
+    holder #(foo) asdf();
     n #(foo) n1(asdf.i[0]);
+endmodule
+
+module holder #(parameter count);
+    Iface i[count]();
 endmodule
 
 module n #(parameter count)(Iface i);

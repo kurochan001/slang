@@ -819,6 +819,51 @@ endmodule
     CHECK(diags[0].code == diag::InvalidHierarchicalIfacePortConn);
 }
 
+TEST_CASE("Hierarchical interface port connection through first scope") {
+    auto tree = SyntaxTree::fromText(R"(
+interface I;
+    logic s;
+    modport mp(input s);
+endinterface
+
+module holder;
+    I bus();
+endmodule
+
+module m(I b);
+endmodule
+
+module top;
+    holder one();
+    holder h[2]();
+    I arr[2]();
+    if (1) begin : g
+        I bus();
+        m inner(.b(bus));
+    end
+    for (genvar i = 0; i < 2; i++) begin : loop
+        I bus();
+    end
+
+    m ok1(.b(one.bus));
+    m ok2(.b(arr[1]));
+    m ok3(.b(arr[0].mp));
+    m bad1(.b(g.bus));
+    m bad2(.b(h[0].bus));
+    m bad3(loop[1].bus);
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() == 3);
+    CHECK(diags[0].code == diag::InvalidHierarchicalIfacePortConn);
+    CHECK(diags[1].code == diag::InvalidHierarchicalIfacePortConn);
+    CHECK(diags[2].code == diag::InvalidHierarchicalIfacePortConn);
+}
+
 TEST_CASE("Wildcard connection to generic interface port") {
     auto tree = SyntaxTree::fromText(R"(
 interface I;
