@@ -1802,8 +1802,13 @@ void AssertionPortSymbol::buildPorts(Scope& scope, const AssertionItemPortListSy
 
         // 'local' direction requires that we have a sequence type. This flag needs to be
         // added prior to setting a resolved type in the branches below.
-        if (port->direction)
+        // A typed formal argument of a sequence or property needs one of the types
+        // allowed in assertions too, or a type that's special to them [16.8.1] [16.12.18].
+        if (port->direction ||
+            ((!isEmptyType(*item->type) || lastType) &&
+             (parentKind == SymbolKind::Sequence || parentKind == SymbolKind::Property))) {
             port->declaredType.addFlags(DeclaredTypeFlags::RequireSequenceType);
+        }
 
         if (isEmptyType(*item->type)) {
             if (lastType)

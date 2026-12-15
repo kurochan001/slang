@@ -14,6 +14,7 @@
 #include "slang/ast/TypeProvider.h"
 #include "slang/ast/symbols/CompilationUnitSymbols.h"
 #include "slang/ast/symbols/InstanceSymbols.h"
+#include "slang/ast/symbols/MemberSymbols.h"
 #include "slang/ast/symbols/ParameterSymbols.h"
 #include "slang/ast/symbols/SubroutineSymbols.h"
 #include "slang/ast/symbols/VariableSymbols.h"
@@ -332,8 +333,25 @@ void DeclaredType::checkType(const ASTContext& context) const {
             // integral type. Per LRM 6.22.4 + 6.24.3, bit-stream types (including unpacked
             // arrays/structs of integral types) have defined explicit casting rules to/from
             // integral types and therefore satisfy the cast-compatibility requirement.
-            if (!type->isValidForSequence() && !type->isBitstreamType())
+            // A class handle isn't, though, even if its class is a bit-stream type,
+            // since class handles are type incompatible with all other types [6.22.5].
+            if (!type->isValidForSequence() && (!type->isBitstreamType() || type->isClass())) {
+                // A formal argument of a sequence or property that is not a local
+                // variable can also have one of the types sequence, property,
+                // event, or untyped [16.8.1] [16.12.18].
+                if (auto port = parent.as_if<AssertionPortSymbol>(); port && !port->isLocalVar()) {
+                    switch (type->getCanonicalType().kind) {
+                        case SymbolKind::SequenceType:
+                        case SymbolKind::PropertyType:
+                        case SymbolKind::EventType:
+                        case SymbolKind::UntypedType:
+                            return;
+                        default:
+                            break;
+                    }
+                }
                 context.addDiag(diag::AssertionExprType, parent.location) << *type;
+            }
             break;
         case uint32_t(DeclaredTypeFlags::CoverageType):
             if (!type->isIntegral() && (lv < LanguageVersion::v1800_2023 || !type->isFloating()))
