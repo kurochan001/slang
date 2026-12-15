@@ -1752,6 +1752,43 @@ endmodule
     CHECK(diags[0].code == diag::NetAliasCommonNetType);
 }
 
+TEST_CASE("Net alias of an assignment pattern") {
+    // A net_lvalue may be an assignment pattern of net_lvalues [A.8.5], so
+    // its nets are aliased and checked as those of a concatenation are.
+    auto tree = SyntaxTree::fromText(R"(
+module m;
+    typedef struct packed { logic [3:0] l, r; } pair_t;
+    typedef logic [1:0][3:0] arr_t;
+    wire [7:0] w, s, x, z;
+    wire [8:0] y;
+    wire [3:0] a, b, c, d, e, f, g;
+    logic [3:0] v;
+    alias w = pair_t'{a, b} = {s[3:0], s[7:4]};
+    alias arr_t'{c, d} = x;
+    alias x = {c, d};
+    alias z = pair_t'{v, e};
+    alias y = pair_t'{f, g};
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() == 3);
+    CHECK(diags[0].code == diag::MultipleNetAlias);
+    CHECK(diags[1].code == diag::NetAliasNotANet);
+    CHECK(diags[2].code == diag::NetAliasWidthMismatch);
+
+    auto& body = compilation.getRoot().lookupName<InstanceSymbol>("m").body;
+    auto it = body.membersOfType<NetAliasSymbol>().begin();
+    auto refs = it->getNetReferences();
+    REQUIRE(refs.size() == 3);
+    CHECK(refs[1]->kind == ExpressionKind::SimpleAssignmentPattern);
+    CHECK(refs[1]->as<SimpleAssignmentPatternExpression>().isLValue);
+    CHECK((++it)->getNetReferences().size() == 2);
+}
+
 TEST_CASE("always_comb / always_ff restrictions") {
     auto tree = SyntaxTree::fromText(R"(
 module m;

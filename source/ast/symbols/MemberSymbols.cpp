@@ -2378,7 +2378,11 @@ std::span<const Expression* const> NetAliasSymbol::getNetReferences() const {
     bool issuedError = false;
 
     for (auto exprSyntax : syntax->as<NetAliasSyntax>().nets) {
-        auto& netRef = Expression::bind(*exprSyntax, context);
+        // Each member is a net_lvalue, which may be an assignment pattern of
+        // nets, so bind it as an lvalue; like an inout port connection, the alias
+        // both reads and drives its nets.
+        auto& netRef = Expression::bind(*exprSyntax, context,
+                                        ASTFlags::LValue | ASTFlags::LAndRValue);
         if (!netRef.requireLValue(context))
             continue;
 
