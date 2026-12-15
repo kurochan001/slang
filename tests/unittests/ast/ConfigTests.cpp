@@ -1982,3 +1982,39 @@ endconfig
     CHECK(root.lookupName<ParameterSymbol>("top.u4.W").getValue().integer() == 2);
     CHECK(root.lookupName<ParameterSymbol>("top.u5.W").getValue().integer() == 6);
 }
+
+TEST_CASE("Config cell rules cannot rebind packages") {
+    auto tree = SyntaxTree::fromText(R"(
+package pa; parameter int V = 1; endpackage
+package pb; parameter int V = 2; endpackage
+package both; parameter int V = 3; endpackage
+
+module both; endmodule
+module leaf; endmodule
+
+module top;
+    localparam int A = pa::V + both::V;
+    leaf u1();
+    both u2();
+endmodule
+
+config cfg;
+    design top;
+    cell pa use pb;
+    cell pb liblist work;
+    cell both use leaf;
+    cell nosuch use leaf;
+endconfig
+)");
+    CompilationOptions options;
+    options.topModules.emplace("cfg");
+
+    Compilation compilation(options);
+    compilation.addSyntaxTree(tree);
+
+    auto diags = compilation.getAllDiagnostics().filter(DefaultIgnoreWarnings);
+    REQUIRE(diags.size() == 3);
+    CHECK(diags[0].code == diag::ConfigCellPackage);
+    CHECK(diags[1].code == diag::ConfigCellPackage);
+    CHECK(diags[2].code == diag::UnusedConfigCell);
+}

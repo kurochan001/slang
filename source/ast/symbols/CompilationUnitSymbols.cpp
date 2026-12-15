@@ -698,12 +698,22 @@ static void checkNodeUnused(const Scope& scope, const ConfigBlockSymbol::Instanc
 }
 
 void ConfigBlockSymbol::checkUnusedRules() const {
-    for (auto& [_, cellOverride] : getCellOverrides()) {
+    auto& comp = getCompilation();
+    for (auto& [cellName, cellOverride] : getCellOverrides()) {
+        // A cell rule that bound nothing but names a package is an attempt
+        // to change the binding of that package, which is not allowed [33.4].
+        auto checkCellRule = [&](const ConfigRule& rule) {
+            if (!rule.isUsed && comp.getPackage(cellName))
+                addDiag(diag::ConfigCellPackage, rule.syntax->sourceRange()) << cellName;
+            else
+                checkRuleUnused(*this, rule, true);
+        };
+
         if (cellOverride.defaultRule)
-            checkRuleUnused(*this, *cellOverride.defaultRule, true);
+            checkCellRule(*cellOverride.defaultRule);
 
         for (auto& [lib, rule] : cellOverride.specificLibRules)
-            checkRuleUnused(*this, *rule, true);
+            checkCellRule(*rule);
     }
 
     for (auto& [_, instOverride] : getInstanceOverrides())
