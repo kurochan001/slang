@@ -703,6 +703,64 @@ endconfig
     CHECK(getParam("test.t.a2.W").integer() == 48);
 }
 
+TEST_CASE("Config reset of all params takes precedence over defparams") {
+    auto tree = SyntaxTree::fromText(R"(
+module leaf #(parameter int N = 1, M = 2);
+    localparam int L = N * 10;
+    sub s();
+endmodule
+
+module sub #(parameter int P = 4);
+endmodule
+
+module body;
+    parameter int Q = 3;
+endmodule
+
+module top;
+    leaf #(.N(4)) a();
+    leaf #(.N(5)) b();
+    leaf c();
+    leaf d();
+    body e();
+    defparam a.N = 9;
+    defparam b.N = 8;
+    defparam c.M = 7;
+    defparam c.s.P = 5;
+    defparam d.N = 6;
+    defparam e.Q = 6;
+endmodule
+
+config cfg;
+    design top;
+    instance top.a use #();
+    instance top.c use #();
+    instance top.d use #(.N());
+    instance top.e use #();
+endconfig
+)");
+    CompilationOptions options;
+    options.topModules.emplace("cfg");
+
+    Compilation compilation(options);
+    compilation.addSyntaxTree(tree);
+    NO_COMPILATION_ERRORS;
+
+    auto getParam = [&](std::string_view name) {
+        auto& param = compilation.getRoot().lookupName<ParameterSymbol>(name);
+        return param.getValue().integer();
+    };
+
+    CHECK(getParam("top.a.N") == 1);
+    CHECK(getParam("top.a.L") == 10);
+    CHECK(getParam("top.b.N") == 8);
+    CHECK(getParam("top.b.L") == 80);
+    CHECK(getParam("top.c.M") == 2);
+    CHECK(getParam("top.c.s.P") == 5);
+    CHECK(getParam("top.d.N") == 1);
+    CHECK(getParam("top.e.Q") == 3);
+}
+
 TEST_CASE("Config cell overrides with param assignments") {
     auto tree = SyntaxTree::fromText(R"(
 config cfg1;

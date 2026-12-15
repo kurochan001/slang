@@ -27,8 +27,14 @@ void ParameterBuilder::setAssignments(const ParameterValueAssignmentSyntax& synt
                                       bool isFromConfig) {
     // Special case for config param assignments: if the assignment
     // syntax list is empty, we set all params back to their defaults.
+    // This is a config override of each parameter, like #(.P()), so it
+    // also takes precedence over defparams [33.4.3].
     if (isFromConfig && syntax.parameters.empty()) {
         assignments.clear();
+        for (auto& param : parameterDecls) {
+            if (!param.isLocalParam)
+                assignments[param.name] = {nullptr, true};
+        }
         return;
     }
 
