@@ -780,6 +780,52 @@ endmodule
     CHECK(diags[5].code == diag::BiDiSwitchNetTypes);
 }
 
+TEST_CASE("Bidirectional switches between nettype aliases") {
+    // A nettype alias matches the nettype it names [6.22.6], so a switch
+    // may connect nets of the two names.
+    auto tree = SyntaxTree::fromText(R"(
+package p;
+    nettype real ntr;
+    nettype ntr ntr_p;
+endpackage
+
+module m;
+    import p::*;
+    nettype ntr ntr2;
+    nettype ntr2 ntr3;
+    nettype ntr ntr4;
+    nettype real other;
+    nettype other other2;
+
+    ntr a;
+    ntr2 b;
+    tran(a, b);
+    tranif1(b, a, 1);
+
+    ntr3 c;
+    ntr4 d;
+    ntr_p e;
+    tran(c, a);
+    tranif0(c, d, 0);
+    tran(e, b);
+
+    other2 f;
+    tran(a, f);
+
+    wire g;
+    tran(b, g);
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() == 2);
+    CHECK(diags[0].code == diag::BiDiSwitchNetTypes);
+    CHECK(diags[1].code == diag::BiDiSwitchNetTypes);
+}
+
 TEST_CASE("UDP edge-sequence coverage no-error tests") {
     auto tree = SyntaxTree::fromText(R"(
 primitive p1 (q, clock, data);
