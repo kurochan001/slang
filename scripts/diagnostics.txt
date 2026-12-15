@@ -549,6 +549,7 @@ error NotifierType "timing check notifier '{}' must be an integral variable, not
 error NotifierNotLocal "timing check notifier '{}' must be declared in the module containing the timing check"
 error InvalidTimingCheckDelayedArg "invalid timing check argument; expecting a delayed signal name, not a concatenation"
 error TimingCheckEventEdgeRequired "'{}' event argument requires an edge trigger"
+error TimingCheckCondMultipleSignals "timing check condition must depend on a single conditioning signal, but refers to both '{}' and '{}'"
 error NoChangeEdgeRequired "trigger for first argument to '$nochange' must be posedge or negedge only"
 error PathPulseInvalidPathName "PATHPULSE$ path '{}' must be of the form 'source$dest'"
 error VirtualInterfaceIfaceMember "virtual interfaces cannot be used as the type for interface items"

@@ -2476,6 +2476,38 @@ endmodule
     CHECK(compilation.getSourceManager()->getLineNumber(diags[0].location) == 12);
 }
 
+TEST_CASE("System timing check conditions use a single signal") {
+    auto tree = SyntaxTree::fromText(R"(
+module m(input clk, d, en1, en2, input [1:0] ven);
+    reg notify;
+    wire both = en1 & en2;
+    specparam S = 1;
+
+    specify
+        $setup(d, posedge clk &&& both, 3);
+        $hold(posedge clk &&& en1 == 1'b1, d &&& ~en2, 1);
+        $setup(d, posedge clk &&& (ven[0] ^ ven[1]), 3);
+        $setup(d, posedge clk &&& (en1 && S[0]), 3);
+
+        $setup(d, posedge clk &&& (en1 && en2), 3);
+        $hold(posedge clk, d &&& (en1 & ~en2), 1);
+        $width(posedge clk &&& (en1 | en2) === 1'b1, 5);
+        $setuphold(posedge clk &&& (en1 ^ ven[0]), d, 1, 1, notify);
+    endspecify
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() == 4);
+    CHECK(diags[0].code == diag::TimingCheckCondMultipleSignals);
+    CHECK(diags[1].code == diag::TimingCheckCondMultipleSignals);
+    CHECK(diags[2].code == diag::TimingCheckCondMultipleSignals);
+    CHECK(diags[3].code == diag::TimingCheckCondMultipleSignals);
+}
+
 TEST_CASE("System timing check invalid event terminals") {
     auto tree = SyntaxTree::fromText(R"(
 module m(input a);

@@ -976,6 +976,42 @@ SystemTimingCheckSymbol& SystemTimingCheckSymbol::fromSyntax(
     return *result;
 }
 
+// A timing check event can be conditioned on one signal only; when more are
+// needed they are combined into a separate signal outside the specify block,
+// which then conditions the event [31.7].
+static void checkTimingCheckCondition(const Expression& condition, const ASTContext& context) {
+    struct Visitor : public ASTVisitor<Visitor, VisitFlags::Expressions> {
+        const ASTContext& context;
+        const Symbol* first = nullptr;
+        bool reported = false;
+
+        explicit Visitor(const ASTContext& context) : context(context) {}
+
+        void check(const ValueExpressionBase& expr) {
+            auto& sym = expr.symbol;
+            if (reported || (sym.kind != SymbolKind::Net && sym.kind != SymbolKind::Variable &&
+                             sym.kind != SymbolKind::ModportPort)) {
+                return;
+            }
+
+            if (!first) {
+                first = &sym;
+            }
+            else if (first != &sym) {
+                context.addDiag(diag::TimingCheckCondMultipleSignals, expr.sourceRange)
+                    << first->name << sym.name;
+                reported = true;
+            }
+        }
+
+        void handle(const NamedValueExpression& expr) { check(expr); }
+        void handle(const HierarchicalValueExpression& expr) { check(expr); }
+    };
+
+    Visitor visitor(context);
+    condition.visit(visitor);
+}
+
 void SystemTimingCheckSymbol::resolve() const {
     isResolved = true;
     if (!def)
@@ -1131,6 +1167,7 @@ void SystemTimingCheckSymbol::resolve() const {
                     if (eventArg.condition) {
                         condition = &Expression::bind(*eventArg.condition->expr, context);
                         context.requireBooleanConvertible(*condition);
+                        checkTimingCheckCondition(*condition, context);
                     }
 
                     auto edge = SemanticFacts::getEdgeKind(eventArg.edge.kind);
