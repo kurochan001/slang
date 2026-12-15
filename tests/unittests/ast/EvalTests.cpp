@@ -2430,6 +2430,16 @@ TEST_CASE("Array query functions") {
         EVAL(func + "(arr, j)"s, SVInt::createFillX(32, true));
     }
 
+    // A constant dimension out of range also gives 'x.
+    for (auto& func : {"$left", "$right", "$low", "$high", "$increment", "$size"}) {
+        EVAL(func + "(arr, 0)"s, SVInt::createFillX(32, true));
+        EVAL(func + "(arr, 5)"s, SVInt::createFillX(32, true));
+    }
+    EVAL("$left(arr, -1)", SVInt::createFillX(32, true));
+    EVAL("$size(up_vect, 2)", SVInt::createFillX(32, true));
+    EVAL("$left(int, 2)", SVInt::createFillX(32, true));
+    EVAL("$left(logic [7:0], 2)", SVInt::createFillX(32, true));
+
     session.eval("arr[1] = '{1, 2, 3};");
     EVAL("$left(arr[1])", 0);
     EVAL("$right(arr[1])", 2);
@@ -2447,6 +2457,7 @@ TEST_CASE("Array query functions") {
     EVAL("$high(s)", 3);
     EVAL("$increment(s)", -1);
     EVAL("$size(s)", 4);
+    EVAL("$size(s, 2)", SVInt::createFillX(32, true));
 
     EVAL("$dimensions(s)", 1);
     EVAL("$unpacked_dimensions(s)", 0);
