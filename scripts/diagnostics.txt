@@ -995,6 +995,7 @@ error AlwaysFFEventControl "always_ff procedure must have one and only one event
 warning blocking-in-always-ff BlockingStmtInAlwaysFF "'{}' statements are not allowed in always_ff procedures"
 error SeqEmptyMatch "sequence must not admit an empty match"
 error SeqOnlyEmpty "sequence admits only empty matches"
+error SeqMustMatch "sequence must admit at least one match"
 error ExplicitClockInClockingBlock "sequences and properties declared within clocking blocks cannot specify an explicit clock event"
 error ConcurrentAssertNotInProc "concurrent assertion statements may only appear in always and initial blocks"
 error ImmediateAssertNotInProc "immediate assertion statements may only appear in procedural contexts"
