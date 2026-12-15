@@ -641,6 +641,57 @@ Token Preprocessor::nextRaw() {
     return token.withTrivia(alloc, trivia);
 }
 
+// Returns the location of the first character on the rest of the line after the given
+// token that is not white space or part of a comment ending on that line, or an invalid
+// location if there is none. A token from a macro expansion is followed by the rest of
+// the line of the macro usage. The text of a directive or macro usage that follows is
+// not checked.
+static SourceLocation findTextAfterToken(const SourceManager& sourceManager, Token token) {
+    auto loc = token.location() + token.rawText().length();
+    while (sourceManager.isMacroLoc(loc))
+        loc = sourceManager.getExpansionRange(loc).end();
+
+    if (!sourceManager.isFileLoc(loc))
+        return SourceLocation();
+
+    auto text = sourceManager.getSourceText(loc.buffer());
+    size_t offset = loc.offset();
+    while (offset < text.size()) {
+        switch (text[offset]) {
+            case ' ':
+            case '\t':
+            case '\v':
+            case '\f':
+                offset++;
+                break;
+            case '/':
+                if (offset + 1 < text.size() && text[offset + 1] == '/')
+                    return SourceLocation();
+
+                if (offset + 1 < text.size() && text[offset + 1] == '*') {
+                    // A block comment that runs onto a later line ends this one.
+                    auto end = text.find("*/", offset + 2);
+                    if (end == std::string_view::npos ||
+                        text.substr(offset, end - offset).find_first_of("\r\n") !=
+                            std::string_view::npos) {
+                        return SourceLocation();
+                    }
+                    offset = end + 2;
+                    break;
+                }
+                return SourceLocation(loc.buffer(), offset);
+            case '\r':
+            case '\n':
+            case '\0':
+            case '`':
+                return SourceLocation();
+            default:
+                return SourceLocation(loc.buffer(), offset);
+        }
+    }
+    return SourceLocation();
+}
+
 Trivia Preprocessor::handleIncludeDirective(Token directive) {
     // A (valid) macro-expanded include filename will be lexed as either
     // a StringLiteral or the token sequence '<' ... '>'
@@ -696,6 +747,15 @@ Trivia Preprocessor::handleIncludeDirective(Token directive) {
     }
     else {
         fileName = expect(TokenKind::IncludeFileName);
+    }
+
+    // Only white space or a comment may follow on the same line [22.4]. This has
+    // to be checked before the included file's text is pushed. A directive that
+    // comes from a macro, or is followed by more of a macro's text, is not checked.
+    if (!fileName.isMissing() && !currentMacroToken &&
+        !sourceManager.isMacroLoc(directive.location())) {
+        if (auto loc = findTextAfterToken(sourceManager, lastConsumed); loc.valid())
+            addDiag(diag::IncludeTrailingText, loc);
     }
 
     // path should be at least three chars: "a" or <a>, or two if the
