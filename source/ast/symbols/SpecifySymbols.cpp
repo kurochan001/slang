@@ -45,8 +45,16 @@ SpecifyBlockSymbol& SpecifyBlockSymbol::fromSyntax(const Scope& scope,
         if (member->kind == SymbolKind::Specparam) {
             // specparams inside specify blocks get visibility in the parent scope as well.
             implicitSymbols.push_back(comp.emplace<TransparentMemberSymbol>(*member));
+
+            // The parent scope can't see them yet, so make sure that a reference to one
+            // in a timing check, before or after its declaration, doesn't get taken as
+            // an implicit net [6.20.5].
+            implicitNetNames.emplace(member->name);
         }
-        else if (member->kind == SymbolKind::SystemTimingCheck) {
+    }
+
+    for (auto member = result->getFirstMember(); member; member = member->getNextSibling()) {
+        if (member->kind == SymbolKind::SystemTimingCheck) {
             // some system timing checks can create implicit nets
             auto& timingCheck = member->as<SystemTimingCheckSymbol>();
             createImplicitNets(timingCheck, timingCheck.def, scope, implicitSymbols,
