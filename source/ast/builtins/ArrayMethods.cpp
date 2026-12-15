@@ -772,8 +772,24 @@ public:
         if (argIndex == 1) {
             auto indexType = args[0]->type->getAssociativeIndexType();
             if (indexType) {
-                return Expression::bindArgument(*indexType, ArgumentDirection::Ref, {}, syntax,
-                                                context);
+                auto& expr = Expression::bind(syntax, context.resetFlags({}));
+                if (expr.bad())
+                    return expr;
+
+                // [7.9.8] The argument only has to be assignment compatible with the
+                // index type, so for an integral index type an integral argument of
+                // another size is allowed (the found index is truncated to fit it).
+                // Both directions are checked since next() and prev() read it too.
+                const Type* refType = indexType;
+                auto& argType = *expr.type;
+                if (indexType->isIntegral() && argType.isIntegral() &&
+                    indexType->isAssignmentCompatible(argType) &&
+                    argType.isAssignmentCompatible(*indexType)) {
+                    refType = &argType;
+                }
+
+                return Expression::bindRefArg(*refType, {}, expr, context,
+                                              /* allowPackedSelects */ false);
             }
         }
 
