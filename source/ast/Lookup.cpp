@@ -326,6 +326,28 @@ const Symbol* findCloseMatch(std::string_view name, const Scope& scope) {
     return nullptr;
 }
 
+// Returns true if a hierarchical interface port connection whose first name component
+// is the given symbol resolves through a generate block or an array of instances, which
+// isn't allowed [25.3]. An array of interfaces is not passed through when one of its
+// elements is selected and then a modport of that element is named.
+bool isIfacePortConnThroughScope(const Symbol& symbol) {
+    if (symbol.kind == SymbolKind::GenerateBlock || symbol.kind == SymbolKind::GenerateBlockArray)
+        return true;
+
+    if (symbol.kind != SymbolKind::InstanceArray)
+        return false;
+
+    auto elem = &symbol;
+    while (elem->kind == SymbolKind::InstanceArray) {
+        auto& array = elem->as<InstanceArraySymbol>();
+        if (array.elements.empty())
+            return false;
+        elem = array.elements[0];
+    }
+
+    return elem->kind != SymbolKind::Instance || !elem->as<InstanceSymbol>().isInterface();
+}
+
 // Returns true if the lookup was ok, or if it failed in a way that allows us to continue
 // looking up in other ways. Returns false if the entire lookup has failed and should be
 // aborted.
@@ -410,6 +432,13 @@ bool lookupDownward(std::span<const NamePlusLoc> nameParts, NameComponents name,
             if (symbol->kind == SymbolKind::InterfacePort) {
                 result.flags |= LookupResultFlags::IfacePort;
                 result.path.emplace_back(*symbol);
+            }
+            else if (flags.has(LookupFlags::IfacePortConn) &&
+                     isIfacePortConnThroughScope(*symbol)) {
+                SourceRange errorRange{name.range.start(),
+                                       (nameParts.rend() - 1)->name.range.end()};
+                result.addDiag(*context.scope, diag::InvalidHierarchicalIfacePortConn, errorRange);
+                return false;
             }
             else if (symbol->kind != SymbolKind::Package &&
                      symbol->kind != SymbolKind::CompilationUnit && !isCB) {
