@@ -1265,6 +1265,7 @@ subsystem Compilation
 fatal MaxInstanceDepthExceeded "{} instantiation exceeded maximum depth of {}"
 fatal InfinitelyRecursiveHierarchy "infinitely recursive instantiation of '{}'"
 error InvalidTopModule "'{}' is not a valid top-level module"
+error NoTopLevelModule "the design has no top-level module: every module and program, including '{}', is named in a module instantiation"
 error TopModuleIfacePort "top-level module '{}' has unconnected interface port '{}'"
 error TopModuleRefPort "top-level module '{}' has unconnected 'ref' port '{}'"
 error TopModuleUnnamedRefPort "top-level module '{}' has unconnected unnamed 'ref' port"
