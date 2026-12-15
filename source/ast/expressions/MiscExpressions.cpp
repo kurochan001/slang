@@ -1516,6 +1516,18 @@ Expression& AssertionInstanceExpression::bindPort(const Symbol& symbol, SourceRa
                 resultType, formal, *comp.emplace<InvalidAssertionExpr>(nullptr),
                 /* isRecursiveProperty */ false, range);
         }
+
+        // An 'event' formal of a sequence or property can only be referenced where
+        // an event expression could be written, whatever the actual argument is
+        // [16.8.1] [16.12.18].
+        auto formalParentKind = formal.getParentScope()->asSymbol().kind;
+        if (typeKind == SymbolKind::EventType &&
+            (formalParentKind == SymbolKind::Sequence ||
+             formalParentKind == SymbolKind::Property) &&
+            (!instanceCtx.flags.has(ASTFlags::EventExpression) ||
+             !instanceCtx.flags.has(ASTFlags::AllowClockingBlock))) {
+            instanceCtx.addDiag(diag::EventExprAssertionArg, range);
+        }
         return badExpr(comp, nullptr);
     }
 
