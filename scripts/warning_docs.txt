@@ -711,12 +711,14 @@ endfunction
 ```
 
 -Wstatic-skipped
-A constant function contains a static variable with an initializer. That initializer
-will be skipped during constant evaluation, which could lead to unintuitive results.
+A constant function contains a static variable whose initializer reads the function's
+arguments or other local variables. Static variables are initialized only once, before
+any call, so that initializer will be skipped during constant evaluation, which could
+lead to unintuitive results.
 ```
-localparam int foo = func();
-function int func;
-    static int i = 1;
+localparam int foo = func(1);
+function int func(int a);
+    static int i = a;
     return i;
 endfunction
 ```
