@@ -3401,8 +3401,10 @@ endmodule
     Compilation compilation;
     compilation.addSyntaxTree(tree);
 
+    // The stream of three handles of D does not overflow: a null handle adds no bits,
+    // so a handle's share of the stream is known only at run time.
     auto& diags = compilation.getAllDiagnostics();
-    REQUIRE(diags.size() == 11);
+    REQUIRE(diags.size() == 10);
     CHECK(diags[0].code == diag::ObjectTooLarge);
     CHECK(diags[1].code == diag::RangeOOB);
     CHECK(diags[2].code == diag::ObjectTooLarge);
@@ -3411,9 +3413,8 @@ endmodule
     CHECK(diags[5].code == diag::BadStreamSize);
     CHECK(diags[6].code == diag::BadStreamSize);
     CHECK(diags[7].code == diag::BadStreamSize);
-    CHECK(diags[8].code == diag::BadStreamSize);
-    CHECK(diags[9].code == diag::RangeOOB);
-    CHECK(diags[10].code == diag::ObjectTooLarge);
+    CHECK(diags[8].code == diag::RangeOOB);
+    CHECK(diags[9].code == diag::ObjectTooLarge);
 }
 
 TEST_CASE("Index OOB unevaluated context when checking implicit conversions") {

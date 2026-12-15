@@ -3422,6 +3422,50 @@ endmodule
     CHECK(diags[1].code == diag::BadConversion);
 }
 
+TEST_CASE("Stream sizes with class handles that may be null") {
+    auto tree = SyntaxTree::fromText(R"(
+class C;
+    byte f, g;
+endclass
+
+module m;
+    typedef struct { C h; byte b; } S;
+    typedef bit [15:0] W16;
+    typedef bit [23:0] W24;
+    C n, h;
+    S s;
+    C a[2];
+    byte t;
+    byte q[$];
+    bit [3:0] r4;
+    bit [15:0] r16;
+    initial begin
+        {>>{n, h, t}} = 24'ha53c7e;
+        r16 = {>>{8'h11, n, 8'h22}};
+        {>>{s}} = 8'h1;
+        {<<8{a, t}} = 8'h1;
+        {>>{h, q}} = {>>{t, t, t}};
+        r16 = W16'({>>{n, t, t}});
+
+        {>>{n, t}} = 4'h1;
+        r4 = {>>{n, t}};
+        {>>{h, q}} = {>>{t, r4}};
+        r16 = W24'({>>{n, t, t}});
+    end
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() == 4);
+    CHECK(diags[0].code == diag::BadStreamSize);
+    CHECK(diags[1].code == diag::BadStreamSize);
+    CHECK(diags[2].code == diag::BadStreamSize);
+    CHECK(diags[3].code == diag::BadStreamCast);
+}
+
 TEST_CASE("Class bitstream of this with inaccessible base class members") {
     auto tree = SyntaxTree::fromText(R"(
 class B;

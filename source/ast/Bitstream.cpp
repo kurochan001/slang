@@ -32,11 +32,19 @@ struct DynamicSize {
     uint64_t fixed = 0;
     bool isValid = false;
 
+    /// True if "a" comes only from class handles in a stream. A null handle is
+    /// skipped [11.4.14.1], so a handle adds either nothing or its members, but it
+    /// is never resized to take the remaining bits the way a dynamic array is.
+    bool onlyHandles = false;
+
     DynamicSize() = default;
-    DynamicSize(uint64_t multiplier, uint64_t fixed) :
-        multiplier(multiplier), fixed(fixed), isValid(true) {}
+    DynamicSize(uint64_t multiplier, uint64_t fixed, bool onlyHandles = false) :
+        multiplier(multiplier), fixed(fixed), isValid(true), onlyHandles(onlyHandles) {}
 
     explicit operator bool() const { return isValid; }
+
+    /// Whether this item takes the remaining bits when filling a destination.
+    bool fills() const { return multiplier > 0 && !onlyHandles; }
 };
 
 /// Returns the dynamic size of the given type.
@@ -52,7 +60,12 @@ struct DynamicSize {
 ///   "a" is the element size of this first item.
 ///   "b" is the sum of all fixed sizes plus sizes of siblings of the first
 ///       item when their common parent is dynamically sized.
-static DynamicSize dynamicBitstreamSize(const Type& type, BitstreamSizeMode mode) {
+///
+/// If inStream is set, the type is that of a stream expression: a class handle in it
+/// may be null, so in every mode it gives "a" as the greatest common divisor of the
+/// sizes that an object of its class can stream and "b" as zero.
+static DynamicSize dynamicBitstreamSize(const Type& type, BitstreamSizeMode mode,
+                                        bool inStream = false) {
     uint64_t multiplier = 0;
     uint64_t fixedSize = type.getBitWidth();
     if (fixedSize > 0)
@@ -61,14 +74,18 @@ static DynamicSize dynamicBitstreamSize(const Type& type, BitstreamSizeMode mode
     if (type.isString())
         return {mode == BitstreamSizeMode::DestEmpty ? 0u : CHAR_BIT, 0u};
 
+    bool fills = false;
     auto handleField = [&](const ValueSymbol& field) {
-        auto elemSize = dynamicBitstreamSize(field.getType(), mode);
+        auto elemSize = dynamicBitstreamSize(field.getType(), mode, inStream);
         if (!elemSize)
             return false;
 
         // If a dynamically sized field is filled the rest should be empty.
-        if (mode == BitstreamSizeMode::DestFill && elemSize.multiplier > 0)
-            mode = BitstreamSizeMode::DestEmpty;
+        if (elemSize.fills()) {
+            fills = true;
+            if (mode == BitstreamSizeMode::DestFill)
+                mode = BitstreamSizeMode::DestEmpty;
+        }
 
         multiplier = std::gcd(multiplier, elemSize.multiplier);
         fixedSize += elemSize.fixed;
@@ -79,7 +96,7 @@ static DynamicSize dynamicBitstreamSize(const Type& type, BitstreamSizeMode mode
     };
 
     if (type.isUnpackedArray()) {
-        auto elemSize = dynamicBitstreamSize(*type.getArrayElementType(), mode);
+        auto elemSize = dynamicBitstreamSize(*type.getArrayElementType(), mode, inStream);
         if (!elemSize)
             return elemSize;
 
@@ -91,8 +108,7 @@ static DynamicSize dynamicBitstreamSize(const Type& type, BitstreamSizeMode mode
             if (!mul || !fixed || mul > Type::MaxBitWidth || fixed > Type::MaxBitWidth)
                 return {};
 
-            multiplier = *mul;
-            fixedSize = *fixed;
+            return {*mul, *fixed, elemSize.onlyHandles};
         }
         else if (mode == BitstreamSizeMode::DestFill) {
             if (!elemSize.multiplier) {
@@ -106,6 +122,7 @@ static DynamicSize dynamicBitstreamSize(const Type& type, BitstreamSizeMode mode
         else if (mode == BitstreamSizeMode::Source) {
             multiplier = std::gcd(elemSize.multiplier, elemSize.fixed);
         }
+        return {multiplier, fixedSize};
     }
     else if (type.isUnpackedStruct()) {
         auto& us = type.getCanonicalType().as<UnpackedStructType>();
@@ -121,9 +138,12 @@ static DynamicSize dynamicBitstreamSize(const Type& type, BitstreamSizeMode mode
             if (!handleField(prop))
                 return {};
         }
+
+        if (inStream)
+            return {std::gcd(multiplier, fixedSize), 0, true};
     }
 
-    return {multiplier, fixedSize};
+    return {multiplier, fixedSize, multiplier > 0 && !fills};
 }
 
 static DynamicSize dynamicBitstreamSize(const StreamingConcatenationExpression& concat,
@@ -132,6 +152,7 @@ static DynamicSize dynamicBitstreamSize(const StreamingConcatenationExpression& 
         return {0, concat.getBitstreamWidth()};
 
     DynamicSize result;
+    bool fills = false;
     for (auto& stream : concat.streams()) {
         DynamicSize opSize;
         auto& operand = *stream.operand;
@@ -157,14 +178,15 @@ static DynamicSize dynamicBitstreamSize(const StreamingConcatenationExpression& 
             opSize = operand.kind == ExpressionKind::Streaming
                          ? dynamicBitstreamSize(operand.as<StreamingConcatenationExpression>(),
                                                 mode)
-                         : dynamicBitstreamSize(*operand.type, mode);
+                         : dynamicBitstreamSize(*operand.type, mode, /* inStream */ true);
             if (!opSize)
                 return opSize;
 
-            if (mode == BitstreamSizeMode::DestFill && opSize.multiplier > 0)
+            if (mode == BitstreamSizeMode::DestFill && opSize.fills())
                 mode = BitstreamSizeMode::DestEmpty;
         }
 
+        fills |= opSize.fills();
         result.multiplier = std::gcd(result.multiplier, opSize.multiplier);
         result.fixed += opSize.fixed;
         result.isValid = true;
@@ -173,6 +195,7 @@ static DynamicSize dynamicBitstreamSize(const StreamingConcatenationExpression& 
             return {};
     }
 
+    result.onlyHandles = result.multiplier > 0 && !fills;
     return result;
 }
 
