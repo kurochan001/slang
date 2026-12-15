@@ -11,7 +11,10 @@
 #include "slang/ast/ASTVisitor.h"
 #include "slang/ast/Compilation.h"
 #include "slang/ast/EvalContext.h"
-#include "slang/ast/types/Type.h"
+#include "slang/ast/symbols/MemberSymbols.h"
+#include "slang/ast/symbols/PortSymbols.h"
+#include "slang/ast/symbols/SubroutineSymbols.h"
+#include "slang/ast/types/AllTypes.h"
 #include "slang/diagnostics/ExpressionsDiags.h"
 #include "slang/diagnostics/LookupDiags.h"
 #include "slang/syntax/AllSyntax.h"
@@ -1249,10 +1252,10 @@ static const MethodPrototypeSymbol* findModportImport(const LookupResult& result
 // declaration or be the only ones given [25.7]. If there are any, returns a
 // stand-in for the subroutine whose formal arguments give those defaults, to
 // bind the call's arguments against; otherwise returns nullptr.
-static const SubroutineSymbol* getModportCallTarget(Compilation& comp, const LookupResult& result,
+static const SubroutineSymbol* getModportCallTarget(Compilation& comp,
+                                                    const MethodPrototypeSymbol* proto,
                                                     const SubroutineSymbol& sub) {
     // An import by name alone has no prototype of its own.
-    auto proto = findModportImport(result, sub);
     if (!proto || !proto->getSyntax() ||
         proto->getSyntax()->kind != SyntaxKind::ModportSubroutinePort) {
         return nullptr;
@@ -1303,6 +1306,80 @@ static bool isSelectOfHandle(const Symbol& symbol,
     }
 
     return type->isObjectHandleType();
+}
+
+// A call through a modport that binds arguments by name or relies on a default
+// argument value needs a full prototype in the modport, which names the arguments
+// and gives the default values that are used [25.7].
+static void checkModportCallArgs(const MethodPrototypeSymbol& proto, const SubroutineSymbol& sub,
+                                 const InvocationExpressionSyntax* invocation,
+                                 SourceRange callRange, const ASTContext& context) {
+    auto protoSyntax = proto.getSyntax();
+    if (!protoSyntax)
+        return;
+
+    auto modportName = proto.getParentScope()->asSymbol().name;
+    auto subArgs = sub.getArguments();
+    auto protoArgs = proto.getArguments();
+    if (subArgs.size() != protoArgs.size())
+        return;
+
+    // Importing by name alone gives neither argument names nor default values.
+    const bool isFullPrototype = protoSyntax->kind == SyntaxKind::ModportSubroutinePort;
+
+    SmallVector<bool> positional;
+    SmallMap<std::string_view, bool, 4> named;
+    const NamedArgumentSyntax* firstNamed = nullptr;
+    if (invocation && invocation->arguments) {
+        for (auto arg : invocation->arguments->parameters) {
+            if (arg->kind == SyntaxKind::NamedArgument) {
+                auto& nas = arg->as<NamedArgumentSyntax>();
+                if (!firstNamed)
+                    firstNamed = &nas;
+                named.emplace(nas.name.valueText(), nas.expr != nullptr);
+            }
+            else {
+                positional.push_back(arg->kind != SyntaxKind::EmptyArgument);
+            }
+        }
+    }
+
+    if (firstNamed) {
+        bool namesGiven = isFullPrototype;
+        for (auto arg : protoArgs) {
+            if (arg->name.empty())
+                namesGiven = false;
+        }
+
+        if (!namesGiven) {
+            auto& diag = context.addDiag(diag::ModportNamedArgsNeedPrototype,
+                                         firstNamed->sourceRange());
+            diag << sub.name << modportName;
+            diag.addNote(diag::NoteDeclarationHere, proto.location);
+        }
+    }
+
+    for (size_t i = 0; i < subArgs.size(); i++) {
+        if (i < positional.size()) {
+            if (positional[i])
+                continue;
+        }
+        else if (auto namedIt = named.find(subArgs[i]->name);
+                 namedIt != named.end() && namedIt->second) {
+            continue;
+        }
+
+        // This argument takes a default value. The call uses the prototype's when it
+        // gives one (see getModportCallTarget); otherwise only the declaration's is
+        // left, which a call through the modport cannot use. If neither gives one,
+        // binding the call reports the missing argument instead.
+        if ((isFullPrototype && protoArgs[i]->getDefaultValue()) || !subArgs[i]->getDefaultValue())
+            continue;
+
+        auto& diag = context.addDiag(diag::ModportDefaultArgNeedsPrototype, callRange);
+        diag << subArgs[i]->name << sub.name << modportName;
+        diag.addNote(diag::NoteDeclarationHere, proto.location);
+    }
 }
 
 Expression& Expression::bindLookupResult(Compilation& comp, LookupResult& result,
@@ -1379,7 +1456,11 @@ Expression& Expression::bindLookupResult(Compilation& comp, LookupResult& result
             SLANG_ASSERT(result.selectors.empty());
             SourceRange callRange = invocation ? invocation->sourceRange() : result.nameRange;
             auto& sub = symbol->as<SubroutineSymbol>();
-            auto modportTarget = getModportCallTarget(comp, result, sub);
+            auto modportImport = findModportImport(result, sub);
+            if (modportImport)
+                checkModportCallArgs(*modportImport, sub, invocation, callRange, context);
+
+            auto modportTarget = getModportCallTarget(comp, modportImport, sub);
             expr = &CallExpression::fromLookup(comp, modportTarget ? modportTarget : &sub,
                                                accessViaExpr, invocation, withClause, callRange,
                                                context);
