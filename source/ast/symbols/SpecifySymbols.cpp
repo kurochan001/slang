@@ -533,12 +533,31 @@ void TimingPathSymbol::checkDuplicatePaths(TimingPathMap& timingPathMap) const {
         return false;
     };
 
+    // A path with an edge at its source or with a data source expression
+    // is an edge-sensitive path [30.4.3].
+    auto isEdgeSensitive = [](const TimingPathSymbol& path) {
+        return path.edgeIdentifier != EdgeKind::None || path.getEdgeSourceExpr() != nullptr;
+    };
+
+    // How a terminal references its port: the entire port, a bit-select,
+    // or a part-select [30.4.4.3].
+    auto refKind = [](const Expression& expr) {
+        if (expr.kind == ExpressionKind::ElementSelect || expr.kind == ExpressionKind::RangeSelect)
+            return expr.kind;
+        return ExpressionKind::NamedValue;
+    };
+
     auto checkDup = [&](const TimingPathSymbol& otherPath, bool identicalRanges,
                         const Expression& inputExpr, const Expression& outputExpr,
                         const Expression& otherInputExpr, const Expression& otherOutputExpr) {
         // If these are literally the same path then it's not a dup, it's just ourselves.
         if (&inputExpr == &otherInputExpr && &outputExpr == &otherOutputExpr)
             return;
+
+        // Duplicates are only diagnosed with a warning, except in the cases
+        // the LRM makes illegal, which get an error instead.
+        DiagCode code = diag::DupTimingPath;
+        const bool bothEdgeSensitive = isEdgeSensitive(*this) && isEdgeSensitive(otherPath);
 
         // We've determined that our path and the `otherPath` have overlapping
         // source and dest terminals. If ranges are identical then we may not
@@ -555,6 +574,11 @@ void TimingPathSymbol::checkDuplicatePaths(TimingPathMap& timingPathMap) const {
             if (isStateDependent != otherPath.isStateDependent) {
                 if (cond || otherCond)
                     return;
+
+                // An ifnone path and an unconditional simple path for the
+                // same module path are illegal [30.4.4.4].
+                if (!isEdgeSensitive(*this) && !isEdgeSensitive(otherPath))
+                    code = diag::IfNoneUnconditionalPath;
             }
             else if (isStateDependent && otherPath.isStateDependent) {
                 // If one is ifnone and the other is not, then not a dup.
@@ -571,13 +595,27 @@ void TimingPathSymbol::checkDuplicatePaths(TimingPathMap& timingPathMap) const {
                     auto rsyntax = otherCond->syntax;
                     if (lsyntax && rsyntax && !lsyntax->isEquivalentTo(*rsyntax))
                         return;
+
+                    // Edge-sensitive paths can only be declared more than once
+                    // if the edge or the condition makes each one unique [30.4.4.3].
+                    if (bothEdgeSensitive)
+                        code = diag::EdgePathNotUnique;
                 }
             }
+            else if (bothEdgeSensitive) {
+                // Neither path has a condition and the edges are the same.
+                code = diag::EdgePathNotUnique;
+            }
+        }
+        else if (bothEdgeSensitive && (refKind(inputExpr) != refKind(otherInputExpr) ||
+                                       refKind(outputExpr) != refKind(otherOutputExpr))) {
+            // Edge-sensitive paths must all reference a port in the same way,
+            // as the entire port, a bit-select, or a part-select [30.4.4.3].
+            code = diag::EdgePathSelectMismatch;
         }
 
         // Otherwise we've definitely found a dup, so issue a diagnostic.
-        auto& diag = parent->addDiag(diag::DupTimingPath, inputExpr.sourceRange)
-                     << outputExpr.sourceRange;
+        auto& diag = parent->addDiag(code, inputExpr.sourceRange) << outputExpr.sourceRange;
         diag.addNote(diag::NotePreviousDefinition, otherInputExpr.sourceRange)
             << otherOutputExpr.sourceRange;
     };
