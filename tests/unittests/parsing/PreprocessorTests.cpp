@@ -172,6 +172,30 @@ TEST_CASE("Include absolute path in angle brackets") {
     CHECK(diagnostics[0].code == diag::IncludeAbsolutePathBrackets);
 }
 
+TEST_CASE("Include directive followed by text on the same line") {
+    auto& text = R"(
+`define FILE "local.svh"
+`include "local.svh"
+`include "local.svh" // comment
+`include "local.svh" /* comment */
+`include "local.svh" /* comment
+ */ ok1
+`include `FILE // comment
+`ifdef UNDEF `include "local.svh" `endif
+`include "local.svh" bad1
+`include <system.svh> /* comment */ bad2
+`include `FILE bad3
+)";
+
+    std::string result = preprocess(text);
+    CHECK(result.find("ok1") != std::string::npos);
+
+    REQUIRE(diagnostics.size() == 3);
+    CHECK(diagnostics[0].code == diag::IncludeTrailingText);
+    CHECK(diagnostics[1].code == diag::IncludeTrailingText);
+    CHECK(diagnostics[2].code == diag::IncludeTrailingText);
+}
+
 void testDirective(SyntaxKind kind) {
     std::string_view text = LexerFacts::getDirectiveText(kind);
 
@@ -3500,7 +3524,12 @@ endmodule
     auto tree = SyntaxTree::fromText(text, getSourceManager());
     Compilation compilation;
     compilation.addSyntaxTree(tree);
-    NO_COMPILATION_ERRORS;
+
+    // The comma after the `include in module m is on the line of the directive,
+    // which the LRM doesn't allow [22.4]. The `include in the macro is not checked.
+    auto diags = compilation.getAllDiagnostics().filter(DefaultIgnoreWarnings);
+    REQUIRE(diags.size() == 1);
+    CHECK(diags[0].code == diag::IncludeTrailingText);
 }
 
 TEST_CASE("Preprocessor: Include inside macro with nested include in included file") {

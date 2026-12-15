@@ -2648,6 +2648,12 @@ module top;
 endmodule
 ```
 
+-Winclude-trailing-text
+Text other than white space or a comment follows an `include directive on the same line,
+as in `include "defs.svh" localparam int N = 2;. The LRM forbids this, but other tools
+accept it. When downgraded, the text is processed after the contents of the included file.
+Directives and macro usages that follow the file name are not diagnosed.
+
 @category Macros
 
 -Wignored-macro-paste
