@@ -563,7 +563,12 @@ endmodule
 
     Compilation compilation;
     compilation.addSyntaxTree(tree);
-    NO_COMPILATION_ERRORS;
+
+    // The call in name_user relies on a default through an import by name, which
+    // needs a full prototype [25.7]; it still binds with the declaration's default.
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() == 1);
+    CHECK(diags[0].code == diag::ModportDefaultArgNeedsPrototype);
 
     auto& root = compilation.getRoot();
     auto getParam = [&](std::string_view name) {
@@ -1938,4 +1943,107 @@ endmodule
     CHECK(diags[2].code == diag::ExpressionNotCallable);
     CHECK(diags[3].code == diag::CouldNotResolveHierarchicalPath);
     CHECK(diags[4].code == diag::InvalidMemberAccess);
+}
+
+TEST_CASE("Calls through modports that need full prototypes") {
+    auto tree = SyntaxTree::fromText(R"(
+interface bus;
+    int r;
+    task set(input int a, input int b = 2); r = a + b; endtask
+    function int sum(input int a, input int b); return a + b; endfunction
+    modport byname (import set, import sum);
+    modport full (import task set(input int a, input int b = 2),
+                  import function int sum(input int a, input int b));
+    modport nodef (import task set(input int a, input int b));
+    modport anon (import task set(input int, input int),
+                  import function int sum(input int, input int));
+endinterface
+
+module u_byname(bus.byname p);
+    int x;
+    initial begin
+        p.set(1, 2);
+        p.set(1);
+        p.set(.a(1), .b(2));
+        p.set(1, );
+        x = p.sum(1, 2);
+    end
+endmodule
+
+module u_full(bus.full p);
+    int x;
+    initial begin
+        p.set(1);
+        p.set(.a(1));
+        x = p.sum(.b(1), .a(2));
+    end
+endmodule
+
+module u_nodef(bus.nodef p);
+    initial begin
+        p.set(1, 2);
+        p.set(1);
+    end
+endmodule
+
+module u_anon(bus.anon p);
+    int x;
+    initial begin
+        p.set(1, 3);
+        x = p.sum(.a(1), .b(2));
+    end
+endmodule
+
+module u_generic(interface.byname p);
+    initial p.set(.a(1), .b(2));
+endmodule
+
+module u_plain(bus p);
+    initial begin
+        p.set(1);
+        p.set(.a(1), .b(2));
+    end
+endmodule
+
+module u_arr(bus.byname p [2]);
+    initial p[1].set(1);
+endmodule
+
+module top;
+    bus b();
+    bus c [2] ();
+    u_byname a1(b);
+    u_full a2(b);
+    u_nodef a3(b);
+    u_anon a4(b);
+    u_generic a5(b);
+    u_plain a6(b);
+    u_arr a7(c);
+
+    virtual bus.byname v1 = b;
+    virtual bus.full v2 = b;
+    virtual bus v3 = b;
+    initial begin
+        b.set(1);
+        b.set(.a(1));
+        v1.set(1);
+        v2.set(1);
+        v3.set(.a(1));
+    end
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() == 8);
+    CHECK(diags[0].code == diag::ModportDefaultArgNeedsPrototype);
+    CHECK(diags[1].code == diag::ModportNamedArgsNeedPrototype);
+    CHECK(diags[2].code == diag::ModportDefaultArgNeedsPrototype);
+    CHECK(diags[3].code == diag::ModportDefaultArgNeedsPrototype);
+    CHECK(diags[4].code == diag::ModportNamedArgsNeedPrototype);
+    CHECK(diags[5].code == diag::ModportNamedArgsNeedPrototype);
+    CHECK(diags[6].code == diag::ModportDefaultArgNeedsPrototype);
+    CHECK(diags[7].code == diag::ModportDefaultArgNeedsPrototype);
 }

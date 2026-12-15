@@ -722,6 +722,8 @@ error ArgCannotBeEmpty "argument '{}' cannot be empty because it does not have a
 error CheckerArgCannotBeEmpty "checker port connection for '{}' cannot be empty"
 error UnconnectedArg "argument '{}' is missing a value"
 error UnnamedArgCannotBeEmpty "argument {} cannot be empty because it does not have a default value"
+error ModportNamedArgsNeedPrototype "binding the arguments of '{}' by name through modport '{}' requires a prototype in the modport that names its arguments"
+error ModportDefaultArgNeedsPrototype "argument '{}' of '{}' uses its default value, which must be given by a prototype in modport '{}'"
 error UnnamedUnconnectedArg "argument {} is missing a value"
 error MissingReturnValue "must provide a return value for non-void function"
 error MissingReturnValueProd "must provide a return value for non-void production"
