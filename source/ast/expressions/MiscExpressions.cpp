@@ -543,12 +543,30 @@ bool NamedValueExpression::isEquivalentImpl(const NamedValueExpression& rhs) con
     return &symbol == &rhs.symbol;
 }
 
+// Returns true if the given name starts with 'super' (or 'this.super').
+static bool isSuperQualifiedName(const SyntaxNode* syntax) {
+    while (syntax && syntax->kind == SyntaxKind::ScopedName) {
+        auto& scoped = syntax->as<ScopedNameSyntax>();
+        if (scoped.right->kind == SyntaxKind::SuperHandle)
+            return true;
+        syntax = scoped.left;
+    }
+    return syntax && syntax->kind == SyntaxKind::SuperHandle;
+}
+
 bool NamedValueExpression::checkConstant(EvalContext& context) const {
     if (context.flags.has(EvalFlags::IsScript))
         return true;
 
     if (!checkConstantBase(context))
         return false;
+
+    // An expression that uses 'super' to access a value parameter
+    // is not a constant expression [8.15].
+    if (symbol.kind == SymbolKind::Parameter && isSuperQualifiedName(syntax)) {
+        context.addDiag(diag::ConstEvalSuperParam, sourceRange) << symbol.name;
+        return false;
+    }
 
     if (!context.inFunction())
         return true;

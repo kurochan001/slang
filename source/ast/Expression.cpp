@@ -1169,7 +1169,31 @@ Expression& Expression::bindName(Compilation& comp, const NameSyntax& syntax,
                                           callRange, context);
     }
 
-    return bindLookupResult(comp, result, invocation, withClause, context);
+    auto& expr = bindLookupResult(comp, result, invocation, withClause, context);
+
+    // A parameter selected into by a scoped name is nested inside select
+    // expressions, which get the syntax of the name. Give the parameter
+    // reference that syntax too, so that constant evaluation can tell
+    // whether it was reached through 'super' [8.15].
+    if (syntax.kind == SyntaxKind::ScopedName && !result.selectors.empty() && result.found &&
+        result.found->kind == SymbolKind::Parameter) {
+        Expression* inner = &expr;
+        while (true) {
+            if (inner->kind == ExpressionKind::ElementSelect)
+                inner = &inner->as<ElementSelectExpression>().value();
+            else if (inner->kind == ExpressionKind::RangeSelect)
+                inner = &inner->as<RangeSelectExpression>().value();
+            else if (inner->kind == ExpressionKind::MemberAccess)
+                inner = &inner->as<MemberAccessExpression>().value();
+            else
+                break;
+        }
+
+        if (inner->kind == ExpressionKind::NamedValue && !inner->syntax)
+            inner->syntax = &syntax;
+    }
+
+    return expr;
 }
 
 // Returns the modport import through which a lookup found the given
