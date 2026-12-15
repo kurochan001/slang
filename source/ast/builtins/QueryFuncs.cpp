@@ -207,12 +207,13 @@ public:
 
         // The dimension being queried, if it is known before the call runs.
         const Type* dimension = nullptr;
+        bool outOfRange = false;
         if (args.size() > 1) {
             if (!args[1]->type->isIntegral())
                 return badArg(context, *args[1]);
 
             // Try to verify the dimension index if it's a constant.
-            if (!context.inUnevaluatedBranch() && !checkDim(context, args, dimension))
+            if (!context.inUnevaluatedBranch() && !checkDim(context, args, dimension, outOfRange))
                 return comp.getErrorType();
         }
         else {
@@ -234,7 +235,7 @@ public:
             if (returnsIndex())
                 return forceFourState(comp, *indexType);
         }
-        else if (!dimension && type.isAssociativeArray() && returnsIndex()) {
+        else if (!dimension && !outOfRange && type.isAssociativeArray() && returnsIndex()) {
             // If the index is unknown, we don't know if they will select the associative
             // array or some other dimension. Use the index type if it's larger than a
             // normal integer.
@@ -357,27 +358,29 @@ protected:
         return cv.size();
     }
 
-    static bool checkDim(const ASTContext& context, const Args& args, const Type*& resultDim) {
+    static bool checkDim(const ASTContext& context, const Args& args, const Type*& resultDim,
+                         bool& outOfRange) {
         // Similar logic to what's above, except we're just verifying a constant index here.
         // It's ok for it not to be constant, it will be evaluated at runtime.
         ConstantValue iv = context.tryEval(*args[1]);
         if (!iv)
             return true;
 
-        auto error = [&] {
-            context.addDiag(diag::DimensionIndexInvalid, args[1]->sourceRange)
-                << iv << *args[0]->type;
-            return false;
+        // A dimension that is out of range is not an error: the call returns 'x,
+        // as it does when the index is only known at runtime [20.7].
+        auto setOutOfRange = [&] {
+            outOfRange = true;
+            return true;
         };
 
         std::optional<int32_t> index = iv.integer().as<int32_t>();
         if (!index || *index <= 0)
-            return error();
+            return setOutOfRange();
 
         const Type* type = args[0]->type;
         for (int32_t i = 0; i < *index - 1; i++) {
             if (!type->isArray())
-                return error();
+                return setOutOfRange();
             type = type->getArrayElementType();
         }
 
@@ -387,7 +390,7 @@ protected:
         }
 
         if (!type->isString() && !type->isUnpackedArray())
-            return error();
+            return setOutOfRange();
 
         if (*index != 1) {
             context.addDiag(diag::DynamicDimensionIndex, args[0]->sourceRange)

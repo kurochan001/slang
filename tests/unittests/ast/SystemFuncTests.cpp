@@ -633,8 +633,8 @@ module m;
 
     localparam int p9 = $size(foo[0], 2);
     localparam int p10 = $size(foo[0], getIndex(2));
-    localparam int p11 = $size(foo, 6);
-    localparam int p12 = $size(foo, 7);
+    localparam integer p11 = $size(foo, 6); // out of range, so 'x
+    localparam integer p12 = $size(foo, 7); // out of range, so 'x
     localparam int p13 = $size(foo[0]);
 
     localparam int p14 = $size(foo, 1, 2);
@@ -681,6 +681,8 @@ module m;
 
     localparam int p25 = func3(1);
 
+    localparam string p26 = $typename($left(bb, 3));
+
 endmodule
 )");
 
@@ -690,24 +692,31 @@ endmodule
     auto& p24 = compilation.getRoot().lookupName<ParameterSymbol>("m.p24");
     CHECK(p24.getValue().str() == "integer");
 
+    auto& p26 = compilation.getRoot().lookupName<ParameterSymbol>("m.p26");
+    CHECK(p26.getValue().str() == "integer");
+
+    auto allX = SVInt::createFillX(32, true);
+    auto& p11 = compilation.getRoot().lookupName<ParameterSymbol>("m.p11");
+    auto& p12 = compilation.getRoot().lookupName<ParameterSymbol>("m.p12");
+    CHECK_THAT(p11.getValue().integer(), exactlyEquals(allX));
+    CHECK_THAT(p12.getValue().integer(), exactlyEquals(allX));
+
     auto& diags = compilation.getAllDiagnostics();
-    REQUIRE(diags.size() == 16);
+    REQUIRE(diags.size() == 14);
     CHECK(diags[0].code == diag::ConstEvalNonConstVariable);
     CHECK(diags[1].code == diag::DynamicDimensionIndex);
     CHECK(diags[2].code == diag::DynamicDimensionIndex);
-    CHECK(diags[3].code == diag::DimensionIndexInvalid);
-    CHECK(diags[4].code == diag::DimensionIndexInvalid);
-    CHECK(diags[5].code == diag::ConstEvalNonConstVariable);
-    CHECK(diags[6].code == diag::TooManyArguments);
-    CHECK(diags[7].code == diag::BadSystemSubroutineArg);
-    CHECK(diags[8].code == diag::BadSystemSubroutineArg);
-    CHECK(diags[9].code == diag::QueryOnDynamicType);
-    CHECK(diags[10].code == diag::DynamicDimensionIndex);
-    CHECK(diags[11].code == diag::TooManyArguments);
-    CHECK(diags[12].code == diag::BadSystemSubroutineArg);
-    CHECK(diags[13].code == diag::QueryOnDynamicType);
-    CHECK(diags[14].code == diag::QueryOnAssociativeWildcard);
-    CHECK(diags[15].code == diag::QueryOnAssociativeWildcard);
+    CHECK(diags[3].code == diag::ConstEvalNonConstVariable);
+    CHECK(diags[4].code == diag::TooManyArguments);
+    CHECK(diags[5].code == diag::BadSystemSubroutineArg);
+    CHECK(diags[6].code == diag::BadSystemSubroutineArg);
+    CHECK(diags[7].code == diag::QueryOnDynamicType);
+    CHECK(diags[8].code == diag::DynamicDimensionIndex);
+    CHECK(diags[9].code == diag::TooManyArguments);
+    CHECK(diags[10].code == diag::BadSystemSubroutineArg);
+    CHECK(diags[11].code == diag::QueryOnDynamicType);
+    CHECK(diags[12].code == diag::QueryOnAssociativeWildcard);
+    CHECK(diags[13].code == diag::QueryOnAssociativeWildcard);
 }
 
 TEST_CASE("Array query functions on an associative array") {
