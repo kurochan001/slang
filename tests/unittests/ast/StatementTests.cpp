@@ -463,6 +463,48 @@ endmodule
     CHECK(diags[5].code == diag::UnusedResult);
 }
 
+TEST_CASE("Deferred assertion ref arg to an element of a dynamic array") {
+    auto tree = SyntaxTree::fromText(R"(
+module m;
+    typedef struct { int a; } s_t;
+    logic a = 1;
+    int s = 1;
+    int d[];
+    int q[$];
+    int aa[int];
+    int fa[2];
+    s_t sd[];
+    int dd[][2];
+    function automatic void peek(const ref int x); endfunction
+    function automatic void peek2(ref int x[2]); endfunction
+    function automatic void peek_in(input int v); endfunction
+    initial begin
+        // Static variables and their elements, and values, are fine.
+        assert #0 (a) peek(s);
+        assert #0 (a) peek(fa[1]);
+        assert #0 (a) peek(fa[d[0]]);
+        assert #0 (a) peek_in(d[0]);
+
+        // Elements of dynamic objects are not.
+        assert #0 (a) peek(d[1]);
+        assert #0 (a) peek(q[0]);
+        assert #0 (a) peek(aa[5]);
+        assert #0 (a) peek(sd[0].a);
+        assert #0 (a) peek(dd[0][1]);
+        assert #0 (a) peek2(dd[0]);
+    end
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() == 6);
+    for (auto& diag : diags)
+        CHECK(diag.code == diag::DeferredAssertDynamicRefArg);
+}
+
 TEST_CASE("Deferred assertion ref arg to static unpacked struct member") {
     auto tree = SyntaxTree::fromText(R"(
 module Test;

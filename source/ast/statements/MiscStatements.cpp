@@ -255,9 +255,45 @@ static void checkDeferredAssertAction(const Statement& stmt, const ASTContext& c
     // - If a system call, must be a task or void returning
     // - Any ref arguments cannot reference automatic or dynamic variables
     auto& call = stmt.as<ExpressionStatement>().expr.as<CallExpression>();
-    AssertionExpr::checkAssertionCall(call, context, diag::DeferredAssertOutArg,
-                                      diag::DeferredAssertAutoRefArg, diag::DeferredAssertNonVoid,
-                                      stmt.sourceRange, /* isInsideSequence */ false);
+    if (!AssertionExpr::checkAssertionCall(call, context, diag::DeferredAssertOutArg,
+                                           diag::DeferredAssertAutoRefArg,
+                                           diag::DeferredAssertNonVoid, stmt.sourceRange,
+                                           /* isInsideSequence */ false) ||
+        call.isSystemCall()) {
+        return;
+    }
+
+    // Elements of dynamic arrays, queues, and associative arrays are dynamic
+    // variables, which can't be passed to ref arguments either [16.4].
+    auto args = call.arguments();
+    auto formals = std::get<0>(call.subroutine)->getArguments();
+    for (size_t i = 0; i < formals.size() && i < args.size(); i++) {
+        if (formals[i]->direction != ArgumentDirection::Ref)
+            continue;
+
+        // Walk down the selected variable; index expressions don't matter.
+        auto expr = args[i];
+        while (true) {
+            const Expression* value;
+            if (expr->kind == ExpressionKind::ElementSelect)
+                value = &expr->as<ElementSelectExpression>().value();
+            else if (expr->kind == ExpressionKind::RangeSelect)
+                value = &expr->as<RangeSelectExpression>().value();
+            else if (expr->kind == ExpressionKind::MemberAccess)
+                value = &expr->as<MemberAccessExpression>().value();
+            else
+                break;
+
+            if (expr->kind != ExpressionKind::MemberAccess &&
+                value->type->isDynamicallySizedArray()) {
+                auto& diag = context.addDiag(diag::DeferredAssertDynamicRefArg,
+                                             args[i]->sourceRange);
+                diag << formals[i]->name;
+                break;
+            }
+            expr = value;
+        }
+    }
 }
 
 Statement& ImmediateAssertionStatement::fromSyntax(Compilation& compilation,
