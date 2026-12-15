@@ -1304,6 +1304,63 @@ TEST_CASE("No top warning") {
     CHECK(diags[0].code == diag::NoTopModules);
 }
 
+TEST_CASE("No top-level module when every module is instantiated") {
+    auto check = [](std::string_view text) {
+        auto tree = SyntaxTree::fromText(text);
+        CompilationOptions options;
+        options.flags = CompilationFlags::None;
+        Compilation compilation(options);
+        compilation.addSyntaxTree(tree);
+        SmallVector<DiagCode> codes;
+        for (auto& diag : compilation.getAllDiagnostics())
+            codes.push_back(diag.code);
+        return codes;
+    };
+
+    // Two modules that instantiate each other, a module that instantiates
+    // itself, and an instantiation in a generate block that is not instantiated.
+    auto codes = check(R"(
+module a; b u(); endmodule
+module b; a u(); endmodule
+)");
+    REQUIRE(codes.size() == 1);
+    CHECK(codes[0] == diag::NoTopLevelModule);
+
+    codes = check(R"(
+module a; a u(); endmodule
+)");
+    REQUIRE(codes.size() == 1);
+    CHECK(codes[0] == diag::NoTopLevelModule);
+
+    codes = check(R"(
+module a #(parameter int N = 0); if (N > 0) begin : g b u(); end endmodule
+module b; a #(1) u(); endmodule
+)");
+    REQUIRE(codes.size() == 1);
+    CHECK(codes[0] == diag::NoTopLevelModule);
+
+    // A module that nothing instantiates is top-level, even one that cannot be
+    // instantiated automatically; a design without modules has no top either.
+    codes = check(R"(
+module t; a u(); endmodule
+module a; endmodule
+)");
+    CHECK(codes.empty());
+
+    codes = check(R"(
+module t #(parameter int N); a u(); endmodule
+module a; endmodule
+)");
+    REQUIRE(codes.size() == 1);
+    CHECK(codes[0] == diag::NoTopModules);
+
+    codes = check(R"(
+package p; endpackage
+)");
+    REQUIRE(codes.size() == 1);
+    CHECK(codes[0] == diag::NoTopModules);
+}
+
 TEST_CASE("Upward name by definition name -- design tree") {
     auto tree = SyntaxTree::fromText(R"(
 module B();

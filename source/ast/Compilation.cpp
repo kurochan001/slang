@@ -432,6 +432,11 @@ const RootSymbol& Compilation::getRoot(bool skipDefParamsAndBinds) {
     // Iterate the definitions map before instantiating any top level modules,
     // since that can cause changes to the definition map itself.
     SmallVector<std::pair<DefinitionLookupResult, SourceRange>> topDefs;
+
+    // Modules and programs that would be found as top-level definitions but are
+    // named in some instantiation, and whether any module or program is not.
+    SmallVector<const DefinitionSymbol*> instantiatedDefs;
+    bool anyUninstantiated = false;
     if (options.topModules.empty()) {
         for (auto& [key, defList] : definitionMap) {
             if (std::get<1>(key) != root.get())
@@ -448,8 +453,15 @@ const RootSymbol& Compilation::getRoot(bool skipDefParamsAndBinds) {
                     continue;
 
                 auto& def = defSym->as<DefinitionSymbol>();
-                if (!def.sourceLibrary.isDefault ||
-                    globalInstantiations.find(def.name) != globalInstantiations.end()) {
+                if (!def.sourceLibrary.isDefault)
+                    continue;
+
+                const bool isCandidate = (!def.syntaxTree || !def.syntaxTree->isLibraryUnit) &&
+                                         (def.definitionKind == DefinitionKind::Module ||
+                                          def.definitionKind == DefinitionKind::Program);
+                if (globalInstantiations.find(def.name) != globalInstantiations.end()) {
+                    if (isCandidate)
+                        instantiatedDefs.push_back(&def);
                     continue;
                 }
 
@@ -457,6 +469,7 @@ const RootSymbol& Compilation::getRoot(bool skipDefParamsAndBinds) {
                 if (!def.syntaxTree || !def.syntaxTree->isLibraryUnit) {
                     if (def.definitionKind == DefinitionKind::Module ||
                         def.definitionKind == DefinitionKind::Program) {
+                        anyUninstantiated = true;
                         if (isValidTop(def)) {
                             // This definition can be automatically instantiated. Break out
                             // of the inner loop since there may be duplicate definitions
@@ -641,7 +654,17 @@ const RootSymbol& Compilation::getRoot(bool skipDefParamsAndBinds) {
 
     if (!hasFlag(CompilationFlags::LintMode | CompilationFlags::AllowTopLevelIfacePorts) &&
         topDefs.empty()) {
-        root->addDiag(diag::NoTopModules, SourceLocation::NoLocation);
+        if (!anyUninstantiated && !instantiatedDefs.empty()) {
+            // Top-level modules are those that no module instantiation names, even one
+            // in a generate block that is not instantiated, and a design shall contain
+            // at least one [23.3.1].
+            auto def = *std::ranges::min_element(instantiatedDefs,
+                                                 [](auto a, auto b) { return a->name < b->name; });
+            root->addDiag(diag::NoTopLevelModule, def->location) << def->name;
+        }
+        else {
+            root->addDiag(diag::NoTopModules, SourceLocation::NoLocation);
+        }
     }
 
     // For unreferenced definitions, go through and instantiate them with all empty
