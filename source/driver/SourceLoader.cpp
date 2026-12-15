@@ -227,10 +227,16 @@ SourceLoader::SyntaxTreeList SourceLoader::loadAndParseSources(const Bag& option
 
     auto srcOptions = optionBag.getOrDefault<SourceOptions>();
 
-    auto handleLoadResult = [&](LoadResult&& result) {
+    // Indexes of the trees parsed from directly specified files, each its own
+    // compilation unit, in the order the files were given.
+    std::vector<size_t> fileTrees;
+
+    auto handleLoadResult = [&](LoadResult&& result, const FileEntry& entry) {
         switch (result.index()) {
             case 0:
                 // File was loaded and parsed independently.
+                if (!entry.isLibraryFile)
+                    fileTrees.push_back(syntaxTrees.size());
                 syntaxTrees.emplace_back(std::get<0>(std::move(result)));
                 break;
             case 1: {
@@ -259,6 +265,72 @@ SourceLoader::SyntaxTreeList SourceLoader::loadAndParseSources(const Bag& option
                 break;
             }
         }
+    };
+
+    // If a declaration is incomplete at the end of a file, the compilation unit of
+    // that file extends through the following files until no declaration is
+    // incomplete at the end of the group [3.12.1]. If no group completes it, the
+    // files stay apart and the incomplete declaration is diagnosed where it is.
+    auto joinIncompleteUnits = [&] {
+        auto endsIncomplete = [](const SyntaxTree& tree) {
+            if (tree.root().kind != SyntaxKind::CompilationUnit)
+                return false;
+
+            auto& members = tree.root().as<CompilationUnitSyntax>().members;
+            return !members.empty() && members.back()->getLastToken().isMissing();
+        };
+
+        auto treeAt = [&](size_t index) -> SyntaxTree& { return *syntaxTrees[fileTrees[index]]; };
+
+        auto parseGroup = [&](size_t first, size_t last) {
+            std::vector<SourceBuffer> buffers;
+            for (size_t i = first; i <= last; i++) {
+                auto& tree = treeAt(i);
+                auto id = tree.getSourceBufferIds()[0];
+                buffers.push_back({sourceManager.getSourceText(id), tree.getSourceLibrary(), id});
+            }
+
+            auto tree = SyntaxTree::fromBuffers(buffers, sourceManager, optionBag);
+            if (srcOptions.onlyLint)
+                tree->isLibraryUnit = true;
+            return tree;
+        };
+
+        bool joined = false;
+        for (size_t i = 0; i < fileTrees.size(); i++) {
+            if (!endsIncomplete(treeAt(i)))
+                continue;
+
+            // Only files of the same library can share a unit.
+            size_t end = i + 1;
+            while (end < fileTrees.size() &&
+                   treeAt(end).getSourceLibrary() == treeAt(i).getSourceLibrary()) {
+                end++;
+            }
+
+            if (end == i + 1)
+                continue;
+
+            auto rest = parseGroup(i, end - 1);
+            if (endsIncomplete(*rest))
+                continue;
+
+            for (size_t j = i + 1; j < end; j++) {
+                auto group = j == end - 1 ? rest : parseGroup(i, j);
+                if (!endsIncomplete(*group)) {
+                    syntaxTrees[fileTrees[i]] = std::move(group);
+                    for (size_t k = i + 1; k <= j; k++)
+                        syntaxTrees[fileTrees[k]] = nullptr;
+
+                    joined = true;
+                    i = j;
+                    break;
+                }
+            }
+        }
+
+        if (joined)
+            std::erase(syntaxTrees, nullptr);
     };
 
     auto parseSingleUnit = [&] {
@@ -307,9 +379,10 @@ SourceLoader::SyntaxTreeList SourceLoader::loadAndParseSources(const Bag& option
         });
         pool->wait();
 
-        for (auto&& result : loadResults)
-            handleLoadResult(std::move(result));
+        for (size_t i = 0; i < loadResults.size(); i++)
+            handleLoadResult(std::move(loadResults[i]), fileEntries[i]);
 
+        joinIncompleteUnits();
         parseSingleUnit();
 
         // Parse separate unit groups into their own syntax trees.
@@ -347,8 +420,9 @@ SourceLoader::SyntaxTreeList SourceLoader::loadAndParseSources(const Bag& option
         // Load all source files that were specified on the command line
         // or via library maps.
         for (auto& entry : fileEntries)
-            handleLoadResult(loadAndParse(entry, optionBag, srcOptions));
+            handleLoadResult(loadAndParse(entry, optionBag, srcOptions), entry);
 
+        joinIncompleteUnits();
         parseSingleUnit();
 
         // Parse separate unit groups into their own syntax trees.

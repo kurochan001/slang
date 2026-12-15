@@ -574,6 +574,57 @@ TEST_CASE("Driver single-unit gives library files their own tree") {
     CHECK(libraryUnits == 1);
 }
 
+TEST_CASE("Driver extends a unit over files that complete a declaration") {
+    auto threads = GENERATE("--threads=1"s, "--threads=2"s);
+    auto guard = OS::captureOutput();
+
+    Driver driver;
+    driver.addStandardArgs();
+    CHECK(driver.parseCommandLine("testfoo " + threads));
+    CHECK(driver.processOptions(false));
+
+    auto add = [&](std::string_view name, std::string_view text) {
+        driver.sourceLoader.addBuffer(driver.sourceManager.assignText(name, text));
+    };
+    add("head.sv", "module split(output int a, output int b);\n  assign a = 1;\n");
+    add("tail.sv", "  assign b = a + 1;\nendmodule\n");
+    add("decl.sv", "localparam int p = 3\n");
+    add("semi.sv", ";\nmodule usep;\n  int c = p;\nendmodule\n");
+    add("top.sv", "module top;\n  int a, b;\n  split u(.a(a), .b(b));\nendmodule\n");
+
+    CHECK(driver.parseAllSources());
+    CHECK(driver.reportParseDiags());
+    REQUIRE(driver.syntaxTrees.size() == 3);
+    CHECK(driver.syntaxTrees[0]->getSourceBufferIds().size() == 2);
+    CHECK(driver.syntaxTrees[1]->getSourceBufferIds().size() == 2);
+
+    auto compilation = driver.createCompilation();
+    INFO(report(compilation->getAllDiagnostics()));
+    CHECK(compilation->getAllDiagnostics().empty());
+}
+
+TEST_CASE("Driver keeps files apart when no file completes a declaration") {
+    auto guard = OS::captureOutput();
+
+    Driver driver;
+    driver.addStandardArgs();
+    CHECK(driver.parseCommandLine("testfoo"));
+    CHECK(driver.processOptions(false));
+
+    auto add = [&](std::string_view name, std::string_view text) {
+        driver.sourceLoader.addBuffer(driver.sourceManager.assignText(name, text));
+    };
+    add("open.sv", "module open;\n  wire w;\n");
+    add("other.sv", "module other;\nendmodule\n");
+
+    CHECK(driver.parseAllSources());
+    REQUIRE(driver.syntaxTrees.size() == 2);
+    auto& diags = driver.syntaxTrees[0]->diagnostics();
+    REQUIRE(diags.size() == 1);
+    CHECK(diags[0].code == diag::ExpectedToken);
+    CHECK(driver.syntaxTrees[1]->diagnostics().empty());
+}
+
 TEST_CASE("Driver basic with ParseOptions") {
     Driver driver;
     driver.addStandardArgs();
