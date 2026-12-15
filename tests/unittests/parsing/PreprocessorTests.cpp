@@ -162,6 +162,16 @@ TEST_CASE("Include directive errors") {
     CHECK(diagnostics[4].code == diag::ExceededMaxIncludeDepth);
 }
 
+TEST_CASE("Include absolute path in angle brackets") {
+    auto path = (std::filesystem::path(findTestDir()) / "local.svh").generic_string();
+    auto text = "`include \"" + path + "\"\n`include <" + path + ">\n`include <system.svh>\n";
+
+    preprocess(text);
+
+    REQUIRE(diagnostics.size() == 1);
+    CHECK(diagnostics[0].code == diag::IncludeAbsolutePathBrackets);
+}
+
 void testDirective(SyntaxKind kind) {
     std::string_view text = LexerFacts::getDirectiveText(kind);
 
