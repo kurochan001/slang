@@ -1864,7 +1864,9 @@ endmodule
 -Wbad-procedural-force
 According to the Verilog/SystemVerilog standard, it is illegal to procedurally force a
 bit-select or range select of a variable (you can do that with a net, or with a plain
-variable). Some commercial tools accept this illegal code anyway.
+variable). Some commercial tools accept this illegal code anyway. It is also illegal to
+force or release a variable that is assigned by both continuous and procedural assignments,
+even when they assign different bits of it.
 ```
 module m;
     reg [1:0]r;

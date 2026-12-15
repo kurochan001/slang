@@ -48,6 +48,9 @@ AnalyzedProcedure::AnalyzedProcedure(AnalysisContext& context, const Symbol& ana
     timingControls.insert(timingControls.end(), dfaTimedStatements.begin(),
                           dfaTimedStatements.end());
 
+    auto dfaForceTargets = dfa.getForceTargets();
+    forceTargets.insert(forceTargets.end(), dfaForceTargets.begin(), dfaForceTargets.end());
+
     EvalContext evalContext(analyzedSymbol);
 
     auto& manager = *context.manager;
@@ -465,6 +468,7 @@ size_t AnalyzedProcedure::getMemoryUsage() const {
     size += sizeof(void*) * drivers.capacity();
     size += sizeof(void*) * callExpressions.capacity();
     size += sizeof(void*) * timingControls.capacity();
+    size += sizeof(void*) * forceTargets.capacity();
     size += sizeof(ReadRange) * readSet.capacity();
     size += sizeof(ReadRange) * sensitivityList.reads.capacity();
     size += sizeof(ImplicitEventReadSet) * implicitEventReadSets.capacity();

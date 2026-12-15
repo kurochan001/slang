@@ -1246,6 +1246,61 @@ endmodule
     CHECK(diags[0].code == diag::MultipleAlwaysAssigns);
 }
 
+TEST_CASE("Force and release of variables with mixed assignments") {
+    auto& code = R"(
+module child(output logic o);
+  logic [1:0] h;
+  assign o = 1'b1;
+  assign h[0] = 1'b1;
+  initial h[1] = 1'b0;
+endmodule
+
+module m;
+  logic a;
+  logic [1:0] mix, cont, proc, port;
+  wire [1:0] n;
+
+  assign mix[0] = a;
+  initial mix[1] = 1'b0;
+
+  assign cont = 2'b01;
+  initial proc = 2'b10;
+
+  child u(.o(port[0]));
+  always_comb port[1] = a;
+
+  task t;
+    release mix;
+  endtask
+
+  initial begin
+    force mix = 2'b11;
+    force cont = 2'b11;
+    force proc = 2'b11;
+    force n = 2'b11;
+    force {a, port} = 3'b0;
+    force u.h = 2'b11;
+    force u.o = 1'b0;
+    #1 release {cont, proc};
+  end
+endmodule
+)";
+
+    Compilation compilation;
+    AnalysisManager analysisManager;
+
+    auto diags = analyze(code, compilation, analysisManager);
+    REQUIRE(diags.size() == 4);
+    for (auto& diag : diags)
+        CHECK(diag.code == diag::ForceMixedVarAssigns);
+
+    auto& sm = *compilation.getSourceManager();
+    CHECK(sm.getLineNumber(diags[0].location) == 24);
+    CHECK(sm.getLineNumber(diags[1].location) == 28);
+    CHECK(sm.getLineNumber(diags[2].location) == 32);
+    CHECK(sm.getLineNumber(diags[3].location) == 33);
+}
+
 TEST_CASE("Multi assign from various syscalls") {
     auto& code = R"(
 module m;

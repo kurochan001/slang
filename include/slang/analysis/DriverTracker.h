@@ -129,10 +129,14 @@ private:
 
     void checkNetCollapsing(AnalysisContext& context, const ast::PortConnection& conn);
 
+    void addForceTarget(const ast::Expression& expr);
+    void reportForcedMixedVars(AnalysisContext& context, const SourceManager* sourceManager);
+
     concurrent_map<const ast::ValueSymbol*, SymbolDriverMap> symbolDrivers;
     concurrent_map<const ast::InstanceBodySymbol*, InstanceDriverState> instanceMap;
     concurrent_map<const ast::ValueSymbol*, std::vector<const ValueDriver*>> indirectDrivers;
     concurrent_set<const ast::ValueSymbol*> conflictSymbols;
+    concurrent_map<const ast::ValueSymbol*, std::vector<const ast::Expression*>> forceTargets;
 };
 
 } // namespace slang::analysis

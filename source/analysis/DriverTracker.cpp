@@ -25,6 +25,28 @@ using namespace ast;
 void DriverTracker::add(AnalysisContext& context, DriverAlloc& driverAlloc,
                         const AnalyzedProcedure& procedure) {
     add(context, driverAlloc, procedure.getDrivers());
+    for (auto target : procedure.getForceTargets())
+        addForceTarget(*target);
+}
+
+void DriverTracker::addForceTarget(const Expression& expr) {
+    // The target of a force or release is a variable, a net, a constant select
+    // of a net, or a concatenation of these [10.6.2]. Only whole variables are
+    // recorded; selects of variables are reported where the statement is bound.
+    if (expr.kind == ExpressionKind::Concatenation) {
+        for (auto operand : expr.as<ConcatenationExpression>().operands())
+            addForceTarget(*operand);
+        return;
+    }
+
+    if (!ValueExpressionBase::isKind(expr.kind))
+        return;
+
+    auto& symbol = expr.as<ValueExpressionBase>().symbol;
+    if (symbol.kind == SymbolKind::Variable) {
+        forceTargets.try_emplace_or_visit(&symbol, std::vector<const Expression*>{&expr},
+                                          [&expr](auto& item) { item.second.push_back(&expr); });
+    }
 }
 
 void DriverTracker::add(AnalysisContext& context, DriverAlloc& driverAlloc,
@@ -881,6 +903,60 @@ void DriverTracker::reportConflicts(AnalysisContext& context, DriverAlloc& drive
     UWirePortMerger merger(context, *this, sourceManager);
     for (auto& key : portNets)
         merger.check(*key.symbol);
+
+    reportForcedMixedVars(context, sourceManager);
+}
+
+void DriverTracker::reportForcedMixedVars(AnalysisContext& context,
+                                          const SourceManager* sourceManager) {
+    auto sortKey = [sourceManager](SourceRange range) {
+        auto loc = range.start();
+        uint64_t bufferKey = 0;
+        if (sourceManager) {
+            loc = sourceManager->getFullyExpandedLoc(loc);
+            bufferKey = sourceManager->getSortKey(loc.buffer());
+        }
+        return std::pair{bufferKey, loc.offset()};
+    };
+
+    std::vector<std::pair<const ValueSymbol*, const Expression*>> targets;
+    forceTargets.visit_all([&targets](auto& item) {
+        for (auto expr : item.second)
+            targets.emplace_back(item.first, expr);
+    });
+    forceTargets.clear();
+
+    // Report in source order, once per target, whatever order the procedures
+    // were analyzed in.
+    std::ranges::sort(targets, [&](auto& a, auto& b) {
+        return sortKey(a.second->sourceRange) < sortKey(b.second->sourceRange);
+    });
+    auto [first, last] = std::ranges::unique(targets);
+    targets.erase(first, last);
+
+    // A force or release shall not be applied to a variable that is assigned
+    // by a mixture of continuous and procedural assignments, even to different
+    // bits of it [10.6.2]. An initializer counts as a procedural assignment, and
+    // a force itself is neither [6.5].
+    for (auto [symbol, expr] : targets) {
+        const ValueDriver* continuous = nullptr;
+        const ValueDriver* procedural = nullptr;
+        for (auto driver : getDrivers(*symbol)) {
+            if (driver->isClockVar())
+                continue;
+
+            auto& slot = driver->kind == DriverKind::Continuous ? continuous : procedural;
+            if (!slot || sortKey(driver->getSourceRange()) < sortKey(slot->getSourceRange()))
+                slot = driver;
+        }
+
+        if (continuous && procedural) {
+            auto& diag = context.addDiag(*symbol, diag::ForceMixedVarAssigns, expr->sourceRange);
+            diag << symbol->name;
+            diag.addNote(diag::NoteDrivenHere, continuous->getSourceRange());
+            diag.addNote(diag::NoteAssignedHere, procedural->getSourceRange());
+        }
+    }
 }
 
 void DriverTracker::addDriver(AnalysisContext& context, DriverAlloc& driverAlloc,

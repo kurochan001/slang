@@ -1400,6 +1400,7 @@ warning net-inconsistent NetRangeInconsistent "net type '{}' of connection bits 
 warning multi-write MultiWriteExpr "'{}' is modified more than once in the same expression; the order of evaluation is undefined"
 warning read-write ReadWriteExpr "'{}' is both read and modified in the same expression; the order of evaluation is undefined"
 warning mixed-var-assigns MixedVarAssigns "cannot mix continuous and procedural assignments to variable '{}'"
+warning bad-procedural-force ForceMixedVarAssigns "cannot force or release variable '{}' because it is assigned by both continuous and procedural assignments"
 warning multiple-cont-assigns MultipleContAssigns "cannot have multiple continuous assignments to variable '{}'"
 warning multiple-always-assigns MultipleAlwaysAssigns "variable '{}' driven by {} procedure cannot be written to by any other process"
 warning fork-loop-var ForkLoopVar "loop variable '{}' is used inside a {} block; all loop iterations will see the same stale value (use an automatic local variable inside the fork to capture the current value)"

@@ -17,6 +17,7 @@ namespace slang::ast {
 
 class CallExpression;
 class EvalContext;
+class Expression;
 class Statement;
 class SubroutineSymbol;
 class Symbol;
@@ -113,6 +114,9 @@ public:
     /// Gets all of the timing control statements directly in the procedure
     std::span<const ast::Statement* const> getTimingControls() const { return timingControls; }
 
+    /// Gets the targets of the force and release statements in the procedure.
+    std::span<const ast::Expression* const> getForceTargets() const { return forceTargets; }
+
     /// The set of symbols read within a single @* timing region.
     struct ImplicitEventReadSet {
         /// The @* timed statement this read set belongs to.
@@ -149,6 +153,7 @@ private:
     SensitivityList sensitivityList;
     SmallVector<const ast::CallExpression*, 2> callExpressions;
     SmallVector<const ast::Statement*, 2> timingControls;
+    SmallVector<const ast::Expression*, 2> forceTargets;
     SmallVector<ReadRange, 2> readSet;
     SmallVector<ImplicitEventReadSet, 2> implicitEventReadSets;
 };

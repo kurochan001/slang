@@ -65,6 +65,9 @@ public:
         return callExpressions;
     }
 
+    /// Gets the targets of the force and release statements in the procedure.
+    std::span<const ast::Expression* const> getForceTargets() const { return forceTargets; }
+
     /// Determines whether the given symbol is referenced anywhere in
     /// the procedure, either as an lvalue or an rvalue.
     bool isReferenced(const ast::ValueSymbol& symbol) const {
@@ -167,6 +170,9 @@ protected:
 
     /// All call expressions in the procedure.
     SmallVector<const ast::CallExpression*> callExpressions;
+
+    /// The targets of all force and release statements in the procedure.
+    SmallVector<const ast::Expression*> forceTargets;
 
     /// The currently assigned state of symbols.
     not_null<const SmallVectorBase<SymbolBitMap>*> stateRef;
