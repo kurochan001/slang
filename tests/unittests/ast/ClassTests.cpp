@@ -956,6 +956,42 @@ endmodule
     CHECK(diags[5].code == diag::SuperOutsideClass);
 }
 
+TEST_CASE("Value parameters accessed through super are not constant") {
+    auto tree = SyntaxTree::fromText(R"(
+class A #(int W = 4, logic [3:0] V = 4'b1010);
+    localparam int L = W + 1;
+endclass
+
+class H #(int N = 1);
+endclass
+
+class B extends A #(3);
+    logic [super.W-1:0] p;
+    int a[super.L];
+    H #(super.W) h;
+
+    function int f;
+        logic [super.V[1]:0] u;
+        logic [this.super.W:0] t;
+        logic [A#(3)::W-1:0] ok1;
+        logic [W-1:0] ok2;
+        int x;
+        x = super.W + int'(super.V[1]);
+        case (x) super.L: x = 1; default: x = 0; endcase
+        return x + $bits(super.W);
+    endfunction
+endclass
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() == 5);
+    for (auto& diag : diags)
+        CHECK(diag.code == diag::ConstEvalSuperParam);
+}
+
 TEST_CASE("super.new error checking") {
     auto tree = SyntaxTree::fromText(R"(
 class A;
