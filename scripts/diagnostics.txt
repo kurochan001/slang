@@ -107,6 +107,7 @@ warning ignored-macro-paste IgnoredMacroPaste "paste token is pointless because 
 warning redef-macro RedefiningMacro "macro '{}' redefined"
 warning header-guard HeaderGuardMismatch "header guard `define of '{}' does not match `ifndef condition '{}'"
 warning include-trailing-text IncludeTrailingText "only white space or a comment may follow an `include directive on the same line"
+warning line-trailing-text LineDirectiveTrailingText "only white space may follow a `line directive on the same line; comments are not allowed there"
 warning unknown-pragma UnknownPragma "unknown pragma '{}'"
 warning extra-pragma-args ExtraPragmaArgs "too many arguments provided for pragma '{}'"
 warning expected-diag-arg ExpectedDiagPragmaArg "expected diagnostic pragma argument"
@@ -1518,8 +1519,8 @@ compat Default error = { duplicate-definition bad-procedural-force unknown-sys-n
                          nonrand-struct-member nonstandard-config-select nonstandard-null-edge
                          nonstandard-stream-size-cast ifnone-edge-sensitive
                          edge-path-no-data-source timescale-repeat-adds udp-row-conflict
-                         iface-method-default-not-const nonstandard-empty-assoc-pattern
-                         udp-init-val-form virtual-iface-hier-ref include-trailing-text }
+                         udp-init-val-form virtual-iface-hier-ref iface-method-default-not-const
+                         nonstandard-empty-assoc-pattern include-trailing-text line-trailing-text }
 
 compat Vcs error = { duplicate-definition bad-procedural-force unknown-sys-name nonstandard-hierarchical-cross
                      nonstandard-string-concat nonstandard-inside mixed-var-assigns multiple-cont-assigns

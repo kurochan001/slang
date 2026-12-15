@@ -642,11 +642,12 @@ Token Preprocessor::nextRaw() {
 }
 
 // Returns the location of the first character on the rest of the line after the given
-// token that is not white space or part of a comment ending on that line, or an invalid
-// location if there is none. A token from a macro expansion is followed by the rest of
-// the line of the macro usage. The text of a directive or macro usage that follows is
-// not checked.
-static SourceLocation findTextAfterToken(const SourceManager& sourceManager, Token token) {
+// token that is not white space or, if comments are allowed, part of a comment ending on
+// that line, or an invalid location if there is none. A token from a macro expansion is
+// followed by the rest of the line of the macro usage. The text of a directive or macro
+// usage that follows is not checked.
+static SourceLocation findTextAfterToken(const SourceManager& sourceManager, Token token,
+                                         bool allowComments) {
     auto loc = token.location() + token.rawText().length();
     while (sourceManager.isMacroLoc(loc))
         loc = sourceManager.getExpansionRange(loc).end();
@@ -665,6 +666,9 @@ static SourceLocation findTextAfterToken(const SourceManager& sourceManager, Tok
                 offset++;
                 break;
             case '/':
+                if (!allowComments)
+                    return SourceLocation(loc.buffer(), offset);
+
                 if (offset + 1 < text.size() && text[offset + 1] == '/')
                     return SourceLocation();
 
@@ -754,8 +758,10 @@ Trivia Preprocessor::handleIncludeDirective(Token directive) {
     // comes from a macro, or is followed by more of a macro's text, is not checked.
     if (!fileName.isMissing() && !currentMacroToken &&
         !sourceManager.isMacroLoc(directive.location())) {
-        if (auto loc = findTextAfterToken(sourceManager, lastConsumed); loc.valid())
+        if (auto loc = findTextAfterToken(sourceManager, lastConsumed, /* allowComments */ true);
+            loc.valid()) {
             addDiag(diag::IncludeTrailingText, loc);
+        }
     }
 
     // path should be at least three chars: "a" or <a>, or two if the
@@ -1248,10 +1254,21 @@ Trivia Preprocessor::handleLineDirective(Token directive) {
     auto result = alloc.emplace<LineDirectiveSyntax>(directive, lineNumber, fileName, level);
 
     // The directive can't be split across lines [22.2].
+    bool isMultiline = false;
     for (auto arg : {lineNumber, fileName, level}) {
         if (!arg.isMissing() && !arg.isOnSameLine()) {
             addDiag(diag::LineDirectiveMultiline, arg.location());
+            isMultiline = true;
             break;
+        }
+    }
+
+    // Only white space may follow it on the same line; comments are not allowed [22.12].
+    if (!isMultiline && !level.isMissing() && !currentMacroToken &&
+        !sourceManager.isMacroLoc(directive.location())) {
+        if (auto loc = findTextAfterToken(sourceManager, level, /* allowComments */ false);
+            loc.valid()) {
+            addDiag(diag::LineDirectiveTrailingText, loc);
         }
     }
 

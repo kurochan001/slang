@@ -2679,6 +2679,16 @@ as in `include "defs.svh" localparam int N = 2;. The LRM forbids this, but other
 accept it. When downgraded, the text is processed after the contents of the included file.
 Directives and macro usages that follow the file name are not diagnosed.
 
+-Wline-trailing-text
+A comment or other text follows a `line directive on the same line. The LRM allows only
+white space there, and says that comments are not allowed. When downgraded, the text is
+processed as if it were on the next line.
+```
+`line 10 "orig.sv" 0 // generated
+module m;
+endmodule
+```
+
 @category Macros
 
 -Wignored-macro-paste
