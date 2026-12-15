@@ -7,6 +7,8 @@
 //------------------------------------------------------------------------------
 #include "slang/ast/types/Type.h"
 
+#include "../DynamicElements.h"
+
 #include "slang/ast/ASTVisitor.h"
 #include "slang/ast/Bitstream.h"
 #include "slang/ast/Compilation.h"
@@ -1411,6 +1413,9 @@ const Type& Type::fromSyntax(Compilation& compilation, const DataTypeSyntax& nod
                     !compilation.hasFlag(CompilationFlags::AllowHierarchicalConst)) {
                     context.addDiag(diag::TypeRefHierarchical, exprSyntax.sourceRange());
                 }
+
+                if (auto elem = findDynamicElement(expr))
+                    context.addDiag(diag::TypeRefDynamicElement, elem->sourceRange);
 
                 if (expr.type->isVoid())
                     context.addDiag(diag::TypeRefVoid, exprSyntax.sourceRange());

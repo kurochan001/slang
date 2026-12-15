@@ -1786,6 +1786,61 @@ endmodule
     CHECK(diags[0].code == diag::TypeRefHierarchical);
 }
 
+TEST_CASE("Element of a dynamic object in type reference") {
+    auto tree = SyntaxTree::fromText(R"(
+class C #(parameter int W = 4);
+    bit [W-1:0] x;
+    static bit [W-1:0] sx;
+
+    function void f(C h);
+        // Static properties and parameters are fine.
+        var type(sx) ok1;
+        var type(h.sx) ok2;
+        var type(W) ok3;
+        var type(h) ok4;
+
+        // Non-static properties are elements of a class object.
+        var type(x) bad1;
+        var type(h.x) bad2;
+        var type(this.x + 1) bad3;
+    endfunction
+endclass
+
+module m;
+    typedef struct { int a; } s_t;
+    bit [4:0] fa [2];
+    bit [4:0] da [];
+    bit [4:0] q [$];
+    bit [4:0] aa [int];
+    s_t sa [];
+
+    // Elements of fixed-size arrays and whole dynamic objects are fine.
+    var type(fa[0]) ok1;
+    var type(da) ok2;
+    var type(da.size()) ok3;
+    localparam bit same = type(fa[1]) == type(bit [4:0]);
+
+    // Elements of dynamic objects are not.
+    var type(da[0]) bad1;
+    var type(q[1:2]) bad2;
+    var type(aa[3] + 1) bad3;
+    var type(sa[0].a) bad4;
+    initial if (type(q[0]) == type(bit [4:0])) $display("same");
+    C #(5) c;
+    var type(c.x) bad5;
+    var type(c.sx) ok5;
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() == 9);
+    for (auto& diag : diags)
+        CHECK(diag.code == diag::TypeRefDynamicElement);
+}
+
 TEST_CASE("Type reference through an interface port") {
     auto tree = SyntaxTree::fromText(R"(
 interface I;
