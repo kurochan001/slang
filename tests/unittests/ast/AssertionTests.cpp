@@ -945,6 +945,53 @@ property p(a, b[3], untyped c[2], sequence d, e[4]); 1; endproperty
     CHECK(diags[2].code == diag::InvalidArrayElemType);
 }
 
+TEST_CASE("Typed formal arguments of sequences and properties") {
+    auto tree = SyntaxTree::fromText(R"(
+class C; int v; endclass
+interface I; logic x; endinterface
+
+module m;
+    typedef struct { int a; bit b; } s_t;
+    logic clk, a, b;
+
+    // Types allowed in assertions and the special formal types are fine.
+    sequence s_ok(x, untyped y, bit e, int k, real r, string t, s_t st, int da[],
+                  sequence q, event ev);
+        @(ev) q ##1 (e && k > 0);
+    endsequence
+    property p_ok(property p, sequence q, event ev, logic [3:0] v, local input int i);
+        @(ev) q |-> p;
+    endproperty
+
+    // Class handles, chandles, and virtual interfaces are not,
+    // including formals that inherit the type.
+    sequence s_bad1(chandle h);
+        a ##1 b;
+    endsequence
+    sequence s_bad2(C h, g);
+        a ##1 b;
+    endsequence
+    property p_bad1(C h);
+        @(posedge clk) a;
+    endproperty
+    property p_bad2(virtual I vi);
+        @(posedge clk) a;
+    endproperty
+    property p_bad3(local input C h);
+        @(posedge clk) a;
+    endproperty
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() == 6);
+    for (auto& diag : diags)
+        CHECK(diag.code == diag::AssertionExprType);
+}
+
 TEST_CASE("Sequence with property port") {
     auto tree = SyntaxTree::fromText(R"(
 sequence s(property p);
