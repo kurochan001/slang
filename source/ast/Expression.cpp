@@ -1172,6 +1172,98 @@ Expression& Expression::bindName(Compilation& comp, const NameSyntax& syntax,
     return bindLookupResult(comp, result, invocation, withClause, context);
 }
 
+// Returns the modport import through which a lookup found the given
+// subroutine, or nullptr if the lookup didn't go through a modport.
+static const MethodPrototypeSymbol* findModportImport(const LookupResult& result,
+                                                      const SubroutineSymbol& sub) {
+    auto& path = result.path;
+    if (path.size() < 2)
+        return nullptr;
+
+    // The path names the modport right before the subroutine, unless the
+    // modport comes from an interface port, in which case the path holds the
+    // port and then only array elements of the interface it connects to.
+    const Scope* modport = nullptr;
+    if (auto prev = path[path.size() - 2].symbol; prev->kind == SymbolKind::Modport) {
+        modport = &prev->as<ModportSymbol>();
+    }
+    else if (path[0].symbol->kind == SymbolKind::InterfacePort) {
+        auto portModport = path[0].symbol->as<InterfacePortSymbol>().getConnection().second;
+        if (!portModport)
+            return nullptr;
+
+        for (size_t i = 1; i < path.size() - 1; i++) {
+            if (std::holds_alternative<std::string_view>(path[i].selector))
+                return nullptr;
+        }
+
+        // The modport of the interface instance that the subroutine belongs to.
+        auto sym = sub.getParentScope()->find(portModport->name);
+        if (!sym || sym->kind != SymbolKind::Modport)
+            return nullptr;
+        modport = &sym->as<ModportSymbol>();
+    }
+    else {
+        return nullptr;
+    }
+
+    // Look in the name map; find() would return the subroutine, not the prototype.
+    auto& nameMap = modport->getNameMap();
+    auto it = nameMap.find(sub.name);
+    if (it == nameMap.end() || it->second->kind != SymbolKind::MethodPrototype)
+        return nullptr;
+
+    auto& proto = it->second->as<MethodPrototypeSymbol>();
+    if (!proto.flags.has(MethodFlags::ModportImport) || proto.getSubroutine() != &sub)
+        return nullptr;
+
+    return &proto;
+}
+
+// A call through a modport that imports a subroutine with a prototype uses the
+// default argument values of the prototype, which can differ from those of the
+// declaration or be the only ones given [25.7]. If there are any, returns a
+// stand-in for the subroutine whose formal arguments give those defaults, to
+// bind the call's arguments against; otherwise returns nullptr.
+static const SubroutineSymbol* getModportCallTarget(Compilation& comp, const LookupResult& result,
+                                                    const SubroutineSymbol& sub) {
+    // An import by name alone has no prototype of its own.
+    auto proto = findModportImport(result, sub);
+    if (!proto || !proto->getSyntax() ||
+        proto->getSyntax()->kind != SyntaxKind::ModportSubroutinePort) {
+        return nullptr;
+    }
+
+    auto subArgs = sub.getArguments();
+    auto protoArgs = proto->getArguments();
+    if (subArgs.size() != protoArgs.size())
+        return nullptr;
+
+    bool anyDefaults = false;
+    SmallVector<const FormalArgumentSymbol*> args;
+    for (size_t i = 0; i < subArgs.size(); i++) {
+        if (protoArgs[i]->getDefaultValue()) {
+            args.push_back(protoArgs[i]);
+            anyDefaults = true;
+        }
+        else {
+            args.push_back(subArgs[i]);
+        }
+    }
+
+    if (!anyDefaults)
+        return nullptr;
+
+    auto stub = comp.emplace<SubroutineSymbol>(comp, sub.name, sub.location, sub.defaultLifetime,
+                                               sub.subroutineKind);
+    stub->setParent(*sub.getParentScope(), SymbolIndex(INT32_MAX));
+    stub->declaredReturnType.setLink(sub.declaredReturnType);
+    stub->visibility = sub.visibility;
+    stub->flags = sub.flags;
+    stub->setArguments(args.copy(comp));
+    return stub;
+}
+
 static bool isSelectOfHandle(const Symbol& symbol,
                              std::span<const LookupResult::Selector> selectors) {
     if (selectors.empty() || !symbol.isValue())
@@ -1262,10 +1354,20 @@ Expression& Expression::bindLookupResult(Compilation& comp, LookupResult& result
         case SymbolKind::Subroutine: {
             SLANG_ASSERT(result.selectors.empty());
             SourceRange callRange = invocation ? invocation->sourceRange() : result.nameRange;
-            expr = &CallExpression::fromLookup(comp, &symbol->as<SubroutineSymbol>(), accessViaExpr,
-                                               invocation, withClause, callRange, context);
+            auto& sub = symbol->as<SubroutineSymbol>();
+            auto modportTarget = getModportCallTarget(comp, result, sub);
+            expr = &CallExpression::fromLookup(comp, modportTarget ? modportTarget : &sub,
+                                               accessViaExpr, invocation, withClause, callRange,
+                                               context);
             invocation = nullptr;
             withClause = nullptr;
+
+            // The stand-in only served to bind the arguments; the call is to the subroutine.
+            if (modportTarget) {
+                comp.noteReference(sub);
+                if (expr->kind == ExpressionKind::Call)
+                    expr->as<CallExpression>().subroutine = &sub;
+            }
 
             if (expr->kind == ExpressionKind::Call)
                 expr->as<CallExpression>().classQualifier = result.classQualifier;
