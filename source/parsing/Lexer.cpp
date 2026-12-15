@@ -794,8 +794,15 @@ Token Lexer::lexStringLiteral() {
                                 addDiag(diag::OctalEscapeCodeTooBig, offset);
                                 break;
                             }
+                            stringBuffer.push_back((char)charCode);
+                            break;
                         }
                     }
+
+                    // An x or z digit is an octal_digit that can't be used in an
+                    // escape, so it can't follow an escape of fewer than three digits.
+                    if (isLogicDigit(peek()))
+                        addDiag(diag::EscapeCodeLogicDigit, currentOffset());
                     stringBuffer.push_back((char)charCode);
                     break;
                 case 'x':
@@ -810,6 +817,11 @@ Token Lexer::lexStringLiteral() {
                         if (isHexDigit(c = peek())) {
                             advance();
                             charCode = (charCode * 16) + getHexDigitValue(c);
+                        }
+                        else if (isLogicDigit(c)) {
+                            // An x or z digit is a hex_digit that can't be used in an
+                            // escape, so it can't follow an escape of one digit.
+                            addDiag(diag::EscapeCodeLogicDigit, currentOffset());
                         }
                         stringBuffer.push_back((char)charCode);
                     }
