@@ -15,6 +15,7 @@
 #include "slang/ast/ValuePath.h"
 #include "slang/ast/symbols/MemberSymbols.h"
 #include "slang/diagnostics/AnalysisDiags.h"
+#include "slang/diagnostics/ExpressionsDiags.h"
 #include "slang/text/SourceManager.h"
 
 namespace slang::analysis {
@@ -240,6 +241,80 @@ std::optional<InstanceDriverState> DriverTracker::getInstanceState(
     return state;
 }
 
+// The connection of an inout port adds a driver to the external net that stands for
+// whatever drives the port from inside the instance, and the port adds one to its
+// internal net that stands for whatever drives it from outside. A uwire net merges
+// with the net on the other side of such a port [23.3.3.6, 23.3.3.7], so for its
+// single driver rule [6.6.2] these stand-ins are replaced by the drivers they stand
+// for; see UWirePortMerger.
+static bool isInOutPortStandIn(const ValueDriver& driver) {
+    return driver.kind == DriverKind::Continuous && driver.flags == DriverFlags::None &&
+           driver.source != DriverSource::Subroutine;
+}
+
+// Returns the number of inout ports of the body that contains the driver
+// for which the driven symbol is the internal net, if the driver is the
+// stand-in such a port adds to its internal net.
+static size_t getInOutPortsDriving(const ValueDriver& driver) {
+    if (!isInOutPortStandIn(driver) || driver.containingSymbol->kind != SymbolKind::InstanceBody) {
+        return 0;
+    }
+
+    size_t count = 0;
+    auto& symbol = driver.getSymbol();
+    auto countPort = [&](const PortSymbol& port) {
+        if (port.direction == ArgumentDirection::InOut && port.internalSymbol == &symbol)
+            count++;
+    };
+
+    for (auto port : driver.containingSymbol->as<InstanceBodySymbol>().getPortList()) {
+        if (port->kind == SymbolKind::Port) {
+            countPort(port->as<PortSymbol>());
+        }
+        else if (port->kind == SymbolKind::MultiPort) {
+            for (auto component : port->as<MultiPortSymbol>().ports)
+                countPort(*component);
+        }
+    }
+    return count;
+}
+
+// Returns the connection of an inout port for which the driver is the stand-in
+// that the connection adds to its external net.
+static const PortConnection* getInOutConnection(const ValueDriver& driver) {
+    if (!isInOutPortStandIn(driver) || driver.containingSymbol->kind != SymbolKind::Instance)
+        return nullptr;
+
+    auto& inst = driver.containingSymbol->as<InstanceSymbol>();
+    for (auto conn : inst.getPortConnections()) {
+        if (conn->port.kind != SymbolKind::Port ||
+            conn->port.as<PortSymbol>().direction != ArgumentDirection::InOut) {
+            continue;
+        }
+
+        auto expr = conn->getExpression();
+        if (!expr || expr->bad())
+            continue;
+
+        if (expr->kind == ExpressionKind::Assignment)
+            expr = &expr->as<AssignmentExpression>().left();
+
+        auto range = expr->sourceRange;
+        auto lspRange = driver.path.lsp->sourceRange;
+        if (range.start() > lspRange.start() || range.end() < lspRange.end())
+            continue;
+
+        bool found = false;
+        EvalContext evalCtx(inst);
+        ValuePath::visitPaths(
+            *expr, evalCtx, [&](const ValuePath& path) { found |= path.lsp == driver.path.lsp; },
+            /* skipSelectors */ true);
+        if (found)
+            return conn;
+    }
+    return nullptr;
+}
+
 static bool handleOverlap(AnalysisContext& context, const ValueSymbol& symbol,
                           const ValueDriver* first, const ValueDriver* second, bool isNet,
                           bool isUWire, bool isSingleDriverUDNT, const NetType* netType) {
@@ -377,6 +452,14 @@ bool DriverTracker::checkOverlaps(AnalysisContext& context, const ValueSymbol& s
                              netType->getResolutionFunction() == nullptr;
     }
 
+    // The stand-ins for inout ports aren't drivers of a uwire net;
+    // UWirePortMerger checks the drivers they stand for.
+    auto isPortStandIn = [&](const ValueDriver& vd) {
+        return isUWire && (getInOutPortsDriving(vd) || getInOutConnection(vd));
+    };
+    if (isPortStandIn(driver))
+        return false;
+
     // We need to check for overlap in the following cases:
     // - static variables (automatic variables can't ever be driven continuously)
     // - uwire nets
@@ -412,6 +495,8 @@ bool DriverTracker::checkOverlaps(AnalysisContext& context, const ValueSymbol& s
         //      - Report if multiple continuous assignments
         bool isProblem = false;
         auto curr = *it;
+        if (isPortStandIn(*curr))
+            continue;
 
         if (curr->isUnidirectionalPort() != driver.isUnidirectionalPort()) {
             isProblem = true;
@@ -441,6 +526,277 @@ bool DriverTracker::checkOverlaps(AnalysisContext& context, const ValueSymbol& s
 
     return foundProblem;
 }
+
+namespace {
+
+// Checks the rules of 6.6.2 for uwire nets connected to inout ports: a single
+// driver, and no bidirectional terminal of a pass switch. The nets on both sides of
+// such a port merge [23.3.3.6, 23.3.3.7], and they can merge further through other
+// inout ports, so the drivers and terminals of a uwire net are those of all the
+// nets merged with it. Starting from a net, this collects its drivers and
+// those of the nets merged with it through the inout ports of the instances in its
+// scope, mapped onto its bits, together with the bits that merge with a uwire net.
+// Drivers outside the scope are found when starting from the outer net, which
+// collects this one in turn.
+class UWirePortMerger {
+public:
+    UWirePortMerger(AnalysisContext& context, const DriverTracker& tracker,
+                    const SourceManager* sourceManager) :
+        context(context), tracker(tracker), sourceManager(sourceManager) {}
+
+    void check(const ValueSymbol& symbol) { get(symbol); }
+
+private:
+    using BitRange = std::pair<uint64_t, uint64_t>;
+
+    struct Entry {
+        BitRange bounds;
+        const ValueDriver* driver;
+
+        // The instance whose inout port the driver comes through, or
+        // nullptr for a driver of the net itself.
+        const InstanceSymbol* via;
+    };
+
+    struct MergedNet {
+        std::vector<Entry> drivers;
+        std::vector<std::pair<BitRange, const ValueSymbol*>> uwireBits;
+        bool done = false;
+    };
+
+    AnalysisContext& context;
+    const DriverTracker& tracker;
+    const SourceManager* sourceManager;
+    flat_hash_map<const ValueSymbol*, std::unique_ptr<MergedNet>> nets;
+    flat_hash_set<std::pair<const ValueDriver*, const ValueDriver*>> reported;
+    flat_hash_set<std::pair<const ValueDriver*, const ValueSymbol*>> reportedSwitches;
+
+    static bool overlaps(BitRange a, BitRange b) {
+        return a.first <= b.second && b.first <= a.second;
+    }
+
+    static bool isUWire(const ValueSymbol& symbol) {
+        return symbol.kind == SymbolKind::Net &&
+               symbol.as<NetSymbol>().netType.netKind == NetType::UWire;
+    }
+
+    // The pass switches are the only primitives with bidirectional terminals,
+    // and the only terminals of theirs that drive a net.
+    static bool isPassSwitchTerminal(const ValueDriver& driver) {
+        auto sym = driver.containingSymbol;
+        if (sym->kind != SymbolKind::PrimitiveInstance)
+            return false;
+
+        auto& ports = sym->as<PrimitiveInstanceSymbol>().primitiveType.ports;
+        return std::ranges::any_of(ports, [](auto port) {
+            return port->direction == PrimitivePortDirection::InOut;
+        });
+    }
+
+    static const ValueSymbol* findUWire(const MergedNet& net, BitRange bits) {
+        for (auto& [range, sym] : net.uwireBits) {
+            if (overlaps(range, bits))
+                return sym;
+        }
+        return nullptr;
+    }
+
+    const MergedNet* get(const ValueSymbol& symbol) {
+        auto& slot = nets[&symbol];
+        if (slot)
+            return slot->done ? slot.get() : nullptr;
+
+        slot = std::make_unique<MergedNet>();
+        auto result = slot.get();
+
+        if (isUWire(symbol)) {
+            if (auto width = symbol.getType().getSelectableWidth())
+                result->uwireBits.push_back({{0, width - 1}, &symbol});
+        }
+
+        for (auto driver : tracker.getDrivers(symbol)) {
+            if (auto ports = getInOutPortsDriving(*driver)) {
+                // A net connected to several inout ports merges the nets outside
+                // them with each other; count each port as a driver to be safe.
+                if (ports > 1)
+                    result->drivers.push_back({driver->getBounds(), driver, nullptr});
+                continue;
+            }
+
+            if (auto conn = getInOutConnection(*driver))
+                addThroughPort(*result, *driver, conn->port.as<PortSymbol>());
+            else
+                result->drivers.push_back({driver->getBounds(), driver, nullptr});
+        }
+
+        report(symbol, *result);
+        result->done = true;
+        return result;
+    }
+
+    void addThroughPort(MergedNet& result, const ValueDriver& driver, const PortSymbol& port) {
+        auto internal = port.internalSymbol;
+        if (!internal)
+            return;
+
+        auto& inst = driver.containingSymbol->as<InstanceSymbol>();
+        if (auto body = inst.getCanonicalBody()) {
+            internal = body->find(internal->name);
+            if (!internal)
+                return;
+        }
+
+        const MergedNet* inner = nullptr;
+        if (internal->kind == SymbolKind::Net)
+            inner = get(internal->as<ValueSymbol>());
+
+        if (!inner) {
+            result.drivers.push_back({driver.getBounds(), &driver, nullptr});
+            return;
+        }
+
+        // The bits of the internal net that the port selects map one to one onto
+        // the bits of the connection when both have the same layout, and the other
+        // bits don't pass through the port. Otherwise any bit of the internal net
+        // may reach any bit of the connection.
+        auto bounds = driver.getBounds();
+        auto innerType = &internal->as<ValueSymbol>().getType();
+        std::optional<BitRange> portBits;
+        if (auto expr = port.getInternalExpr()) {
+            EvalContext evalCtx(inst);
+            ValuePath path(*expr, evalCtx);
+            if (path.lsp && path.isFullyStatic() && path.rootSymbol() == port.internalSymbol) {
+                portBits = path.lspBounds;
+                innerType = expr->type;
+            }
+        }
+        else if (auto width = innerType->getSelectableWidth()) {
+            portBits = BitRange{0, width - 1};
+        }
+
+        auto& connType = *driver.path.lsp->type;
+        const bool exact = portBits &&
+                           portBits->second - portBits->first == bounds.second - bounds.first &&
+                           ((innerType->isIntegral() && connType.isIntegral()) ||
+                            innerType->isMatching(connType));
+
+        auto mapBits = [&](BitRange range) -> std::optional<BitRange> {
+            if (!exact)
+                return bounds;
+
+            if (!overlaps(range, *portBits))
+                return std::nullopt;
+
+            auto lo = std::max(range.first, portBits->first) - portBits->first;
+            auto hi = std::min(range.second, portBits->second) - portBits->first;
+            return BitRange{bounds.first + lo, bounds.first + hi};
+        };
+
+        for (auto& entry : inner->drivers) {
+            if (auto bits = mapBits(entry.bounds))
+                result.drivers.push_back({*bits, entry.driver, &inst});
+        }
+
+        for (auto& [range, uwire] : inner->uwireBits) {
+            if (auto bits = mapBits(range))
+                result.uwireBits.push_back({*bits, uwire});
+        }
+    }
+
+    std::string getPath(const Entry& entry) const {
+        if (entry.via)
+            return entry.via->getHierarchicalPath();
+        return entry.driver->containingSymbol->getHierarchicalPath();
+    }
+
+    void report(const ValueSymbol& symbol, const MergedNet& net) {
+        if (net.uwireBits.empty())
+            return;
+
+        // Go through the drivers in source order so that the diagnostics
+        // don't depend on the order in which the drivers were added.
+        struct SortKey {
+            uint64_t bufferKey;
+            uint32_t offset;
+            std::string path;
+            const Entry* entry;
+        };
+
+        std::vector<SortKey> keys;
+        for (auto& entry : net.drivers) {
+            auto loc = entry.driver->getSourceRange().start();
+            uint64_t bufferKey = 0;
+            if (sourceManager) {
+                loc = sourceManager->getFullyExpandedLoc(loc);
+                bufferKey = sourceManager->getSortKey(loc.buffer());
+            }
+            keys.push_back({bufferKey, uint32_t(loc.offset()), getPath(entry), &entry});
+        }
+        std::ranges::sort(keys, [](auto& a, auto& b) {
+            return std::tie(a.bufferKey, a.offset, a.path) <
+                   std::tie(b.bufferKey, b.offset, b.path);
+        });
+
+        // A uwire net can't connect to a bidirectional terminal of a pass switch,
+        // and neither can the nets merged with it. A terminal on the uwire net
+        // itself was reported when its connection was bound.
+        for (auto& key : keys) {
+            auto& entry = *key.entry;
+            if (!isPassSwitchTerminal(*entry.driver) || isUWire(entry.driver->getSymbol()))
+                continue;
+
+            auto uwire = findUWire(net, entry.bounds);
+            if (uwire && reportedSwitches.insert({entry.driver, uwire}).second) {
+                auto& diag = context.addDiag(symbol, diag::InOutUWireConn,
+                                             entry.driver->getSourceRange());
+                diag << uwire->name;
+                diag.addNote(diag::NoteDeclarationHere, uwire->location);
+            }
+        }
+
+        for (size_t i = 1; i < keys.size(); i++) {
+            auto& second = *keys[i].entry;
+            for (size_t j = 0; j < i; j++) {
+                auto& first = *keys[j].entry;
+                if (!overlaps(first.bounds, second.bounds) ||
+                    (first.driver == second.driver && first.via == second.via) ||
+                    (first.driver->kind == DriverKind::Procedural &&
+                     second.driver->kind == DriverKind::Procedural) ||
+                    isPassSwitchTerminal(*first.driver) || isPassSwitchTerminal(*second.driver)) {
+                    continue;
+                }
+
+                BitRange common{std::max(first.bounds.first, second.bounds.first),
+                                std::min(first.bounds.second, second.bounds.second)};
+                auto uwire = findUWire(net, common);
+                if (!uwire || !reported.insert(std::minmax(first.driver, second.driver)).second)
+                    continue;
+
+                // Two drivers of a uwire net itself are reported by the
+                // usual check of its drivers.
+                if (isUWire(symbol) && !first.via && !second.via &&
+                    !getInOutPortsDriving(*first.driver) && !getInOutPortsDriving(*second.driver)) {
+                    continue;
+                }
+
+                auto& diag = context.addDiag(symbol, diag::MultipleUWireDrivers,
+                                             second.driver->getSourceRange());
+                diag << uwire->name;
+
+                auto firstRange = first.driver->getSourceRange();
+                if (firstRange.start() != second.driver->getSourceRange().start()) {
+                    diag.addNote(diag::NoteAssignedHere, firstRange);
+                }
+                else {
+                    auto& note = diag.addNote(diag::NoteFromHere2, SourceLocation::NoLocation);
+                    note << getPath(second) << getPath(first);
+                }
+            }
+        }
+    }
+};
+
+} // namespace
 
 void DriverTracker::reportConflicts(AnalysisContext& context, DriverAlloc& driverAlloc,
                                     const SourceManager* sourceManager) {
@@ -493,6 +849,38 @@ void DriverTracker::reportConflicts(AnalysisContext& context, DriverAlloc& drive
         }
         driverMap.clear(driverAlloc);
     }
+
+    // Check the drivers of uwire nets that merge with other nets through inout ports.
+    struct NetKey {
+        uint64_t bufferKey;
+        uint32_t offset;
+        std::string path;
+        const ValueSymbol* symbol;
+    };
+
+    std::vector<NetKey> portNets;
+    symbolDrivers.cvisit_all([&](auto& item) {
+        for (auto it = item.second.begin(); it != item.second.end(); ++it) {
+            if (getInOutConnection(**it)) {
+                auto loc = item.first->location;
+                uint64_t bufferKey = 0;
+                if (sourceManager) {
+                    loc = sourceManager->getFullyExpandedLoc(loc);
+                    bufferKey = sourceManager->getSortKey(loc.buffer());
+                }
+                portNets.push_back({bufferKey, uint32_t(loc.offset()),
+                                    item.first->getHierarchicalPath(), item.first});
+                break;
+            }
+        }
+    });
+    std::ranges::sort(portNets, [](auto& a, auto& b) {
+        return std::tie(a.bufferKey, a.offset, a.path) < std::tie(b.bufferKey, b.offset, b.path);
+    });
+
+    UWirePortMerger merger(context, *this, sourceManager);
+    for (auto& key : portNets)
+        merger.check(*key.symbol);
 }
 
 void DriverTracker::addDriver(AnalysisContext& context, DriverAlloc& driverAlloc,
