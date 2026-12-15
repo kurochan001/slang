@@ -3299,6 +3299,8 @@ TEST_CASE("Array method iterator index") {
     CHECK(session.eval("aa.find_index with (item.index != \"b\")").toString() == "[\"a\",\"c\"]");
     CHECK(session.eval("q.find(x) with (x.index(1) == 2)").toString() == "[9]");
     CHECK(session.eval("q.find(x, i) with (x.i == 3)").toString() == "[1]");
+    CHECK(session.eval("q.find(, i) with (item.i == 3)").toString() == "[1]");
+    CHECK(session.eval("b.sum(, j) with (item.j)").integer() == 26);
 
     CHECK(session.eval("b.sum with (item.index)").integer() == 26);
     CHECK(session.eval("aa.sum with (item.index == \"c\" ? item : 0)").integer() == 3);

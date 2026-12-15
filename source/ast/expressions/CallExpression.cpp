@@ -477,9 +477,14 @@ static bool getIteratorParams(std::string_view subroutineName, const ArgumentLis
         }
     };
 
-    auto iteratorTok = getId(*actualArgs[0]);
-    if (!iteratorTok || iteratorTok.isMissing())
-        return false;
+    // The iterator argument can be left out when an index argument follows
+    // it, in which case the iterator keeps its default name.
+    Token iteratorTok;
+    if (actualArgs.size() == 1 || actualArgs[0]->kind != SyntaxKind::EmptyArgument) {
+        iteratorTok = getId(*actualArgs[0]);
+        if (!iteratorTok || iteratorTok.isMissing())
+            return false;
+    }
 
     if (actualArgs.size() > 1) {
         auto indexTok = getId(*actualArgs[1]);
@@ -495,8 +500,10 @@ static bool getIteratorParams(std::string_view subroutineName, const ArgumentLis
         }
     }
 
-    iteratorName = iteratorTok.valueText();
-    iteratorLoc = iteratorTok.location();
+    if (iteratorTok) {
+        iteratorName = iteratorTok.valueText();
+        iteratorLoc = iteratorTok.location();
+    }
 
     return true;
 }
