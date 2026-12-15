@@ -1797,3 +1797,59 @@ endconfig
     CHECK(root.lookupName<ParameterSymbol>("top.a3.W").getValue().integer() == 9);
     CHECK(root.lookupName<ParameterSymbol>("top.a4.W").getValue().integer() == 5);
 }
+
+TEST_CASE("Config parameter overrides with hierarchical names") {
+    auto tree = SyntaxTree::fromText(R"(
+module leaf #(parameter int W = 4) ();
+endmodule
+
+module holder #(parameter int P = 6) ();
+endmodule
+
+module top;
+    parameter int N = 6;
+    parameter int TABLE [0:3] = '{1, 2, 3, 4};
+    if (1) begin : g
+        localparam int GP = 9;
+    end
+    holder arr [1:0] ();
+    holder one ();
+    leaf u1(); leaf u2(); leaf u3(); leaf u4(); leaf u5();
+    leaf u6(); leaf u7(); leaf u8(); leaf u9();
+endmodule
+
+config cfg;
+    localparam int S = 24;
+    localparam int I = 1;
+    design top;
+    instance top.u1 use #(.W(top.N));
+    instance top.u2 use #(.W(S + 1));
+    instance top.u3 use #(.W(top.TABLE[2]));
+    instance top.u4 use #(.W(top.TABLE[I]));
+    instance top.u5 use #(.W(top.one.P));
+    instance top.u6 use #(.W(top.N + 1));
+    instance top.u7 use #(.W(top.g.GP));
+    instance top.u8 use #(.W(top.arr[0].P));
+    instance top.u9 use #(.W(top.TABLE[top.N - 5]));
+endconfig
+)");
+    CompilationOptions options;
+    options.topModules.emplace("cfg");
+
+    Compilation compilation(options);
+    compilation.addSyntaxTree(tree);
+
+    auto diags = compilation.getAllDiagnostics().filter(DefaultIgnoreWarnings);
+    REQUIRE(diags.size() == 4);
+    CHECK(diags[0].code == diag::ConfigParamHierarchicalTerm);
+    CHECK(diags[1].code == diag::ConfigParamHierarchicalScope);
+    CHECK(diags[2].code == diag::ConfigParamHierarchicalScope);
+    CHECK(diags[3].code == diag::ConfigParamIndexNotConst);
+
+    auto& root = compilation.getRoot();
+    CHECK(root.lookupName<ParameterSymbol>("top.u1.W").getValue().integer() == 6);
+    CHECK(root.lookupName<ParameterSymbol>("top.u2.W").getValue().integer() == 25);
+    CHECK(root.lookupName<ParameterSymbol>("top.u3.W").getValue().integer() == 3);
+    CHECK(root.lookupName<ParameterSymbol>("top.u4.W").getValue().integer() == 2);
+    CHECK(root.lookupName<ParameterSymbol>("top.u5.W").getValue().integer() == 6);
+}

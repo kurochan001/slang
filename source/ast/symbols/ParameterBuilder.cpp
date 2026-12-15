@@ -8,6 +8,7 @@
 #include "ParameterBuilder.h"
 
 #include "slang/ast/ASTContext.h"
+#include "slang/ast/ASTVisitor.h"
 #include "slang/ast/Compilation.h"
 #include "slang/ast/Scope.h"
 #include "slang/ast/symbols/ParameterSymbols.h"
@@ -17,6 +18,80 @@
 namespace slang::ast {
 
 using namespace syntax;
+
+// Checks the restrictions on the value of a parameter override in a configuration
+// [33.4.3]: a hierarchical name has to be the only term of the expression, it can't
+// go through a generate block or an array of instances, and the index expressions
+// applied to it can only refer to literals and localparams of the configuration.
+static void checkConfigParamValue(const Expression& expr, const ASTContext& context) {
+    if (expr.bad())
+        return;
+
+    // Find the term that remains after stripping implicit conversions and selects.
+    SmallVector<const Expression*> indices;
+    const Expression* term = &expr;
+    while (true) {
+        if (term->kind == ExpressionKind::Conversion &&
+            term->as<ConversionExpression>().isImplicit()) {
+            term = &term->as<ConversionExpression>().operand();
+        }
+        else if (term->kind == ExpressionKind::ElementSelect) {
+            auto& select = term->as<ElementSelectExpression>();
+            indices.push_back(&select.selector());
+            term = &select.value();
+        }
+        else if (term->kind == ExpressionKind::RangeSelect) {
+            auto& select = term->as<RangeSelectExpression>();
+            indices.push_back(&select.left());
+            indices.push_back(&select.right());
+            term = &select.value();
+        }
+        else if (term->kind == ExpressionKind::MemberAccess) {
+            term = &term->as<MemberAccessExpression>().value();
+        }
+        else {
+            break;
+        }
+    }
+
+    if (term->kind != ExpressionKind::HierarchicalValue) {
+        const Expression* hierRef = nullptr;
+        expr.visit(makeVisitor([&](auto&, const HierarchicalValueExpression& e) {
+            if (!hierRef)
+                hierRef = &e;
+        }));
+
+        if (hierRef)
+            context.addDiag(diag::ConfigParamHierarchicalTerm, hierRef->sourceRange);
+        return;
+    }
+
+    for (auto& elem : term->as<HierarchicalValueExpression>().ref.path) {
+        auto& sym = *elem.symbol;
+        auto parent = sym.getParentScope();
+        if (sym.kind == SymbolKind::GenerateBlock || sym.kind == SymbolKind::GenerateBlockArray ||
+            sym.kind == SymbolKind::InstanceArray ||
+            (parent && parent->asSymbol().kind == SymbolKind::InstanceArray)) {
+            context.addDiag(diag::ConfigParamHierarchicalScope, term->sourceRange);
+            break;
+        }
+    }
+
+    for (auto index : indices) {
+        bool isConst = true;
+        index->visit(makeVisitor(
+            [&](auto&, const NamedValueExpression& e) {
+                if (e.symbol.kind != SymbolKind::Parameter ||
+                    e.symbol.getParentScope() != context.scope) {
+                    isConst = false;
+                }
+            },
+            [&](auto&, const HierarchicalValueExpression&) { isConst = false; }));
+
+        if (!isConst)
+            context.addDiag(diag::ConfigParamIndexNotConst, index->sourceRange);
+    }
+}
 
 ParameterBuilder::ParameterBuilder(const Scope& scope, std::string_view definitionName,
                                    std::span<const Decl> parameterDecls) :
@@ -305,8 +380,11 @@ const ParameterSymbolBase& ParameterBuilder::createParam(
                 if (isFromConfig) {
                     SLANG_ASSERT(configScope);
                     param->setIsFromConfig(true);
-                    declType.resolveAt(
-                        ASTContext(*configScope, LookupLocation::max, ASTFlags::ConfigParam));
+
+                    ASTContext context(*configScope, LookupLocation::max, ASTFlags::ConfigParam);
+                    declType.resolveAt(context);
+                    if (auto init = declType.getInitializer())
+                        checkConfigParamValue(*init, context);
                 }
                 else if (instanceContext) {
                     declType.resolveAt(*instanceContext);
