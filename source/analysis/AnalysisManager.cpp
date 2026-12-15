@@ -13,8 +13,10 @@
 
 #include "slang/analysis/ClockInference.h"
 #include "slang/analysis/DataFlowAnalysis.h"
+#include "slang/analysis/ValueDriver.h"
 #include "slang/ast/ASTDiagMap.h"
 #include "slang/ast/Compilation.h"
+#include "slang/ast/ValuePath.h"
 #include "slang/text/SourceManager.h"
 
 namespace slang::analysis {
@@ -34,6 +36,58 @@ static const Scope& getAsScope(const Symbol& symbol) {
         default:
             return symbol.as<Scope>();
     }
+}
+
+// Reports procedural continuous assignments (assign and force) in the given
+// procedure that write to a variable associated with an output clockvar [14.16.2].
+// Force statements don't create drivers, so this looks at the statements themselves
+// once the drivers of all clockvars are known.
+static void checkClockVarProcAssigns(AnalysisContext& context, const DriverTracker& driverTracker,
+                                     const Symbol& procedure, const Statement& body) {
+    struct Visitor : public ASTVisitor<Visitor, VisitFlags::Statements> {
+        AnalysisContext& context;
+        const DriverTracker& driverTracker;
+        const Symbol& procedure;
+        EvalContext evalCtx;
+
+        Visitor(AnalysisContext& context, const DriverTracker& driverTracker,
+                const Symbol& procedure) :
+            context(context), driverTracker(driverTracker), procedure(procedure),
+            evalCtx(procedure) {}
+
+        void handle(const ProceduralAssignStatement& stmt) {
+            if (stmt.assignment.kind != ExpressionKind::Assignment)
+                return;
+
+            auto& lhs = stmt.assignment.as<AssignmentExpression>().left();
+            ValuePath::visitPaths(
+                lhs, evalCtx,
+                [&](const ValuePath& path) {
+                    if (!path.lsp)
+                        return;
+
+                    auto& symbol = *path.rootSymbol();
+                    if (symbol.kind != SymbolKind::Variable)
+                        return;
+
+                    auto [left, right] = path.lspBounds;
+                    for (auto driver : driverTracker.getDrivers(symbol)) {
+                        auto [dl, dr] = driver->getBounds();
+                        if (driver->isClockVar() && dl <= right && left <= dr) {
+                            auto& diag = context.addDiag(procedure, diag::ClockVarTargetProcAssign,
+                                                         path.lsp->sourceRange);
+                            diag << symbol.name;
+                            diag.addNote(diag::NoteReferencedHere, driver->getSourceRange());
+                            break;
+                        }
+                    }
+                },
+                /* skipSelectors */ true);
+        }
+    };
+
+    Visitor visitor(context, driverTracker, procedure);
+    body.visit(visitor);
 }
 
 Diagnostic& AnalysisContext::addDiag(const Symbol& symbol, DiagCode code, SourceLocation location) {
@@ -102,6 +156,25 @@ void AnalysisManager::analyze(const Compilation& compilation) {
     auto& state = getState();
     driverTracker.propagateIndirectDrivers(state.context, state.driverAlloc);
     driverTracker.reportConflicts(state.context, state.driverAlloc, sourceManager);
+
+    // Check procedural continuous assignments against the variables
+    // that output clockvars write to.
+    analyzedScopes.cvisit_all([&](auto& item) {
+        if (!item.second)
+            return;
+
+        for (auto& proc : (*item.second)->procedures) {
+            if (proc.analyzedSymbol->kind == SymbolKind::ProceduralBlock) {
+                auto& block = proc.analyzedSymbol->template as<ProceduralBlockSymbol>();
+                checkClockVarProcAssigns(state.context, driverTracker, block, block.getBody());
+            }
+        }
+    });
+    analyzedSubroutines.cvisit_all([&](auto& item) {
+        auto& sub = *item.first;
+        if (auto body = &sub.getBody(); !body->bad())
+            checkClockVarProcAssigns(state.context, driverTracker, sub, *body);
+    });
 
     if (hasFlag(AnalysisFlags::CheckInstanceDrivers))
         checkInstanceDrivers();

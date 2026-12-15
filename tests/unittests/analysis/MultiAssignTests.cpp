@@ -999,6 +999,50 @@ endmodule
     CHECK(diags[0].code == diag::ClockVarTargetAssign);
 }
 
+TEST_CASE("Procedural continuous assignment to output clock var") {
+    auto& code = R"(
+interface I(input clk);
+    logic v;
+    clocking cb @(posedge clk);
+        output v;
+    endclocking
+endinterface
+
+module m(input clk);
+    logic a, b, c, d, e, w;
+    wire n;
+    I i(clk);
+    clocking cb @(posedge clk);
+        output a, b, c, d, e, n;
+    endclocking
+
+    task t;
+        force c = 1;
+    endtask
+
+    initial begin
+        assign a = 1;
+        force b = 1;
+        assign {w, d} = 2'b0;
+        force i.v = 1;
+        e = 1;
+        force n = 1;
+        force w = 1;
+        deassign a;
+        release b;
+    end
+endmodule
+)";
+
+    Compilation compilation;
+    AnalysisManager analysisManager;
+
+    auto diags = analyze(code, compilation, analysisManager);
+    REQUIRE(diags.size() == 5);
+    for (auto& diag : diags)
+        CHECK(diag.code == diag::ClockVarTargetProcAssign);
+}
+
 TEST_CASE("Assign to invalid mod instance in interface instance") {
     auto& code = R"(
 module m;
