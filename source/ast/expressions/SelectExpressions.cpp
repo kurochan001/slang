@@ -1440,17 +1440,112 @@ Expression& MemberAccessExpression::fromSyntax(
     const InvocationExpressionSyntax* invocation,
     const ArrayOrRandomizeMethodExpressionSyntax* withClause, const ASTContext& context) {
 
+    auto getSelector = [](const MemberAccessExpressionSyntax& access) {
+        LookupResult::MemberSelector selector;
+        selector.name = access.name.valueText();
+        selector.dotLocation = access.dot.location();
+        selector.nameRange = access.name.range();
+        return selector;
+    };
+
+    // Collect the member and element selects that this one continues, innermost last;
+    // in get().cb.sig the select of 'sig' continues the select of 'cb'.
+    SmallVector<const ExpressionSyntax*> chain;
+    const ExpressionSyntax* base = syntax.left;
+    while (true) {
+        if (base->kind == SyntaxKind::MemberAccessExpression) {
+            chain.push_back(base);
+            base = base->as<MemberAccessExpressionSyntax>().left;
+        }
+        else if (base->kind == SyntaxKind::ElementSelectExpression) {
+            chain.push_back(base);
+            base = base->as<ElementSelectExpressionSyntax>().left;
+        }
+        else {
+            break;
+        }
+    }
+
+    // Bind the selects from the inside out, each one as Expression::create would bind
+    // it as the left side of the next. A value of virtual interface type represents an
+    // interface instance whose components are reached with a dot [25.9]; a call that
+    // returns one is such a value [13.4.1], as is any other expression of the type.
+    // Once such a value is reached, the selects that remain form a path within the
+    // instance, which may pass through a clocking block [25.9.1] or a nested instance,
+    // so they are looked up together, as bindLookupResult does for the selectors of
+    // a name.
+    ASTContext innerContext = context.resetFlags({});
+    auto contextFor = [&](size_t i) -> const ASTContext& {
+        return i == 0 ? context : innerContext;
+    };
+    auto isSelectedByMember = [&](size_t i) {
+        return i == 0 || chain[i - 1]->kind == SyntaxKind::MemberAccessExpression;
+    };
+
+    Expression* lhs;
+    if (isSelectedByMember(chain.size()))
+        lhs = &selfDetermined(compilation, *base, contextFor(chain.size()));
+    else
+        lhs = &create(compilation, *base, innerContext);
+
+    for (size_t i = chain.size();; i--) {
+        if (!lhs->bad() && lhs->type->isVirtualInterface()) {
+            SmallVector<LookupResult::Selector> selectors;
+            for (size_t j = i; j > 0; j--) {
+                if (chain[j - 1]->kind == SyntaxKind::MemberAccessExpression)
+                    selectors.push_back(
+                        getSelector(chain[j - 1]->as<MemberAccessExpressionSyntax>()));
+                else
+                    selectors.push_back(chain[j - 1]->as<ElementSelectExpressionSyntax>().select);
+            }
+            selectors.push_back(getSelector(syntax));
+
+            for (auto& selector : selectors) {
+                auto memberSel = std::get_if<LookupResult::MemberSelector>(&selector);
+                if (memberSel && memberSel->name.empty())
+                    return badExpr(compilation, lhs);
+            }
+
+            LookupResult result;
+            Lookup::selectChild(*lhs->type, lhs->sourceRange, selectors, context, result);
+            result.reportDiags(context);
+            if (!result.found)
+                return badExpr(compilation, lhs);
+
+            return bindLookupResult(compilation, result, invocation, withClause, context, lhs);
+        }
+
+        if (i == 0)
+            break;
+
+        auto& node = *chain[i - 1];
+        if (node.kind == SyntaxKind::MemberAccessExpression) {
+            auto& access = node.as<MemberAccessExpressionSyntax>();
+            if (lhs->bad() || access.name.valueText().empty()) {
+                lhs = &badExpr(compilation, lhs);
+            }
+            else {
+                lhs = &fromSelector(compilation, *lhs, getSelector(access), nullptr, nullptr,
+                                    innerContext,
+                                    /* isFromLookupChain */ false, /* isDottedAccess */ false);
+            }
+        }
+        else {
+            lhs = &bindSelector(compilation, *lhs, *node.as<ElementSelectExpressionSyntax>().select,
+                                innerContext);
+        }
+
+        lhs->syntax = &node;
+        if (isSelectedByMember(i - 1))
+            selfDetermined(contextFor(i - 1), lhs);
+    }
+
     auto name = syntax.name.valueText();
-    Expression& lhs = selfDetermined(compilation, *syntax.left, context);
-    if (lhs.bad() || name.empty())
-        return badExpr(compilation, &lhs);
+    if (lhs->bad() || name.empty())
+        return badExpr(compilation, lhs);
 
-    LookupResult::MemberSelector selector;
-    selector.name = name;
-    selector.dotLocation = syntax.dot.location();
-    selector.nameRange = syntax.name.range();
-
-    auto& result = fromSelector(compilation, lhs, selector, invocation, withClause, context,
+    auto selector = getSelector(syntax);
+    auto& result = fromSelector(compilation, *lhs, selector, invocation, withClause, context,
                                 /* isFromLookupChain */ false, /* isDottedAccess */ false);
 
     if (result.kind != ExpressionKind::Call && !result.bad()) {

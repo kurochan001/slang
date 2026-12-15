@@ -2021,3 +2021,118 @@ endmodule
         CHECK(call->arguments()[1]->eval(ctx).integer() == 5);
     }
 }
+
+TEST_CASE("Member selects on virtual interface expressions that are not names") {
+    auto tree = SyntaxTree::fromText(R"(
+interface sub_if;
+    int x;
+endinterface
+
+interface I(input logic clk);
+    int value;
+    wire [3:0] w;
+    sub_if s();
+    function int f(); return value; endfunction
+    task t(output int o); o = value; endtask
+    clocking cb @(posedge clk);
+        input value;
+    endclocking
+    modport mp(input value, import f);
+    modport tb(clocking cb);
+endinterface
+
+class C;
+    virtual I vif;
+    function virtual I get(); return vif; endfunction
+endclass
+
+module m;
+    logic clk;
+    I inst(clk);
+    virtual I h = inst;
+    C c = new;
+
+    function virtual I get(); return inst; endfunction
+    function virtual I.mp getMp(); return inst; endfunction
+    function virtual I.tb getTb(); return inst; endfunction
+    function C getC(); return c; endfunction
+
+    int i, j;
+    logic [3:0] n;
+    initial begin
+        i = get().value;
+        get().value = 3;
+        get().value <= 4;
+        n = get().w;
+        i = get().f();
+        get().t(i);
+        i = c.get().value;
+        i = getC().vif.value;
+        i = getC().get().value;
+        i = (h).value;
+        i = get().s.x;
+        i = getMp().value;
+        i = getMp().f();
+        i = get().cb.value;
+        i = getTb().cb.value;
+        @(getTb().cb);
+    end
+
+    initial begin
+        n = getMp().w;
+        getMp().value = 1;
+        i = getTb().value;
+        i = get().cb;
+        i = get().nope;
+    end
+
+    assign j = get().value;
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() == 6);
+    CHECK(diags[0].code == diag::InvalidModportAccess);
+    CHECK(diags[1].code == diag::InputPortAssign);
+    CHECK(diags[2].code == diag::InvalidModportAccess);
+    CHECK(diags[3].code == diag::NotAValue);
+    CHECK(diags[4].code == diag::CouldNotResolveHierarchicalPath);
+    CHECK(diags[5].code == diag::DynamicNotProcedural);
+
+    // The selects name the components of the instance through the call, the way they
+    // are named through a virtual interface variable.
+    auto& block = *compilation.getRoot()
+                       .lookupName<InstanceSymbol>("m")
+                       .body.membersOfType<ProceduralBlockSymbol>()
+                       .begin();
+    SmallVector<const MemberAccessExpression*> accesses;
+    SmallVector<const CallExpression*> calls;
+    block.visit(makeVisitor(
+        [&](auto&, const MemberAccessExpression& expr) {
+            if (expr.value().type->isVirtualInterface())
+                accesses.push_back(&expr);
+        },
+        [&](auto& visitor, const CallExpression& expr) {
+            if (expr.thisClass() && expr.thisClass()->type->isVirtualInterface())
+                calls.push_back(&expr);
+            visitor.visitDefault(expr);
+        }));
+
+    REQUIRE(accesses.size() == 13);
+    CHECK(accesses[0]->value().kind == ExpressionKind::Call);
+    CHECK(accesses[0]->member.name == "value");
+    CHECK(accesses[3]->member.name == "w");
+    CHECK(accesses[5]->value().kind == ExpressionKind::MemberAccess);
+    CHECK(accesses[7]->value().kind == ExpressionKind::NamedValue);
+    CHECK(accesses[8]->member.name == "x");
+    CHECK(accesses[10]->member.kind == SymbolKind::ClockVar);
+    CHECK(accesses[11]->member.kind == SymbolKind::ClockVar);
+    CHECK(accesses[12]->member.kind == SymbolKind::ClockingBlock);
+
+    REQUIRE(calls.size() == 3);
+    for (auto call : calls)
+        CHECK(call->thisClass()->kind == ExpressionKind::Call);
+}
