@@ -1070,6 +1070,8 @@ const Type& UnpackedStructType::fromSyntax(const ASTContext& context,
 
     uint64_t bitOffset = 0;
     uint64_t bitstreamWidth = 0;
+    bool hasUnionMember = false;
+    SmallVector<const DeclaratorSyntax*> initializedDecls;
     SmallVector<const FieldSymbol*> fields;
     for (auto member : syntax.members) {
         result->addEnumMembers(*member);
@@ -1100,12 +1102,27 @@ const Type& UnpackedStructType::fromSyntax(const ASTContext& context,
             result->addMember(*field);
             fields.push_back(field);
 
+            if (field->getType().isUnion())
+                hasUnionMember = true;
+            if (decl->initializer)
+                initializedDecls.push_back(decl);
+
             bitOffset += field->getType().getSelectableWidth();
             bitstreamWidth += field->getType().getBitstreamWidth();
             if (bitOffset > MaxBitWidth || bitstreamWidth > MaxBitWidth) {
                 context.addDiag(diag::ObjectTooLarge, syntax.sourceRange());
                 return comp.getErrorType();
             }
+        }
+    }
+
+    // [7.2.2] says members of an unpacked structure that contains a union
+    // cannot have default member values.
+    if (hasUnionMember) {
+        for (auto decl : initializedDecls) {
+            auto& diag = context.addDiag(diag::UnionStructMemberInitializer,
+                                         decl->initializer->equals.location());
+            diag << decl->initializer->expr->sourceRange();
         }
     }
 

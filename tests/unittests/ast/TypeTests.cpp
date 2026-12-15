@@ -3003,6 +3003,35 @@ endmodule
     CHECK(diags[0].code == diag::PackedMemberHasInitializer);
 }
 
+TEST_CASE("Unpacked struct with a union member cannot have member initializers") {
+    auto tree = SyntaxTree::fromText(R"(
+module m;
+    typedef union packed { bit [3:0] p; bit [3:0] q; } pu_t;
+    typedef union { int i; real r; } uu_t;
+    typedef struct { int a; } inner_t;
+
+    // No union member, or a union member without initializers, is fine.
+    typedef struct { int a = 1; int b; } ok1_t;
+    typedef struct { pu_t u; int a; } ok2_t;
+    typedef struct { inner_t s = '{a:1}; int b = 2; } ok3_t;
+
+    // Any initializer in a struct with a union member is not.
+    typedef struct { pu_t u; int a = 1; int b; } bad1_t;
+    typedef struct { int a = 1; uu_t u; } bad2_t;
+    typedef struct { pu_t u = 4'h1; } bad3_t;
+    struct { union { int x; int y; } u; int c = 2, d = 3; } bad4;
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() == 5);
+    for (auto& diag : diags)
+        CHECK(diag.code == diag::UnionStructMemberInitializer);
+}
+
 TEST_CASE("Unpacked struct member initializer must be constant") {
     auto tree = SyntaxTree::fromText(R"(
 module m;
