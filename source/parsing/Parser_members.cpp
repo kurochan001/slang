@@ -3836,10 +3836,40 @@ ConfigUseClauseSyntax& Parser::parseConfigUseClause() {
     auto use = expect(TokenKind::UseKeyword);
 
     ConfigCellIdentifierSyntax* name = nullptr;
-    if (peek(TokenKind::Identifier) || !peek(TokenKind::Hash))
+    if (peek(TokenKind::Identifier)) {
+        // In "use lib.cell" the dot separates a library from a cell, but in
+        // "use cell .p(v)" it starts a named parameter assignment; the
+        // parenthesis after the parameter name tells the two apart.
+        if (peek(1).kind == TokenKind::Dot && peek(2).kind == TokenKind::Identifier &&
+            peek(3).kind == TokenKind::OpenParenthesis) {
+            name = &factory.configCellIdentifier(Token(), Token(), consume());
+        }
+        else {
+            name = &parseConfigCellIdentifier();
+        }
+    }
+    else if (!peek(TokenKind::Hash) && !peek(TokenKind::Dot)) {
         name = &parseConfigCellIdentifier();
+    }
 
-    auto paramAssignments = parseParameterValueAssignment();
+    ParameterValueAssignmentSyntax* paramAssignments;
+    if (peek(TokenKind::Dot)) {
+        // The use clause grammar [33.4.1] gives the named parameter
+        // assignments without a surrounding #( ).
+        SmallVector<TokenOrSyntax, 4> buffer;
+        while (true) {
+            buffer.push_back(&parseParamValue());
+            if (!peek(TokenKind::Comma))
+                break;
+            buffer.push_back(consume());
+        }
+        paramAssignments = &factory.parameterValueAssignment(Token(), Token(), {alloc, buffer},
+                                                             Token());
+    }
+    else {
+        paramAssignments = parseParameterValueAssignment();
+    }
+
     if (paramAssignments && !paramAssignments->parameters.empty() &&
         paramAssignments->parameters[0]->kind == SyntaxKind::OrderedParamAssignment) {
         addDiag(diag::ConfigParamsOrdered, paramAssignments->parameters[0]->sourceRange());

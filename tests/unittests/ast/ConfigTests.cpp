@@ -734,6 +734,58 @@ endmodule
     CHECK(getParam("top.foo.B").integer() == 2);
 }
 
+TEST_CASE("Config use clause named params without hash") {
+    auto tree = SyntaxTree::fromText(R"(
+module leaf #(parameter int N = 2, M = 3);
+endmodule
+
+module other #(parameter int N = 20, M = 30);
+endmodule
+
+module top;
+    leaf a(), b(), c(), d(), e();
+    leaf #(.N(9), .M(8)) f();
+endmodule
+
+config sub;
+    design other;
+endconfig
+
+config cfg;
+    design top;
+    instance top.a use .N(7);
+    instance top.b use leaf .N(6), .M(5);
+    instance top.c use work.other .N(4);
+    instance top.d use #(.N(1));
+    instance top.e use sub .M(12) : config;
+    instance top.f use .N();
+endconfig
+)");
+    CompilationOptions options;
+    options.topModules.emplace("cfg");
+
+    Compilation compilation(options);
+    compilation.addSyntaxTree(tree);
+    NO_COMPILATION_ERRORS;
+
+    auto getParam = [&](std::string_view name) {
+        auto& param = compilation.getRoot().lookupName<ParameterSymbol>(name);
+        return param.getValue().integer();
+    };
+
+    CHECK(getParam("top.a.N") == 7);
+    CHECK(getParam("top.a.M") == 3);
+    CHECK(getParam("top.b.N") == 6);
+    CHECK(getParam("top.b.M") == 5);
+    CHECK(getParam("top.c.N") == 4);
+    CHECK(getParam("top.c.M") == 30);
+    CHECK(getParam("top.d.N") == 1);
+    CHECK(getParam("top.e.N") == 20);
+    CHECK(getParam("top.e.M") == 12);
+    CHECK(getParam("top.f.N") == 2);
+    CHECK(getParam("top.f.M") == 8);
+}
+
 TEST_CASE("Config param overrides with nested config path") {
     auto tree = SyntaxTree::fromText(R"(
 config cfg1;
