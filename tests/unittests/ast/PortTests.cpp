@@ -1823,7 +1823,7 @@ endmodule
     CHECK(diags[1].code == diag::RefPortUnconnected);
 }
 
-TEST_CASE("inout uwire port errors") {
+TEST_CASE("inout uwire ports and pass switch terminals") {
     auto tree = SyntaxTree::fromText(R"(
 module m(a);
     inout uwire a;
@@ -1841,21 +1841,28 @@ module q(a);
     inout a;
 endmodule
 
+interface I(inout uwire a);
+    modport mp(inout a);
+endinterface
+
 module top;
-    uwire a;
+    uwire a, b, c;
+    wire w;
     q q1(a);
+    I i1(b);
+    tran t1(c, w);
+    rtranif1 t2(w, c, a);
 endmodule
 )");
 
     Compilation compilation;
     compilation.addSyntaxTree(tree);
 
+    // Only the bidirectional terminals of the pass switches are errors.
     auto& diags = compilation.getAllDiagnostics();
-    REQUIRE(diags.size() == 4);
-    CHECK(diags[0].code == diag::InOutUWirePort);
-    CHECK(diags[1].code == diag::InOutUWirePort);
-    CHECK(diags[2].code == diag::PortConcatInOut);
-    CHECK(diags[3].code == diag::InOutUWireConn);
+    REQUIRE(diags.size() == 2);
+    CHECK(diags[0].code == diag::InOutUWireConn);
+    CHECK(diags[1].code == diag::InOutUWireConn);
 }
 
 TEST_CASE("Interconnect ports") {

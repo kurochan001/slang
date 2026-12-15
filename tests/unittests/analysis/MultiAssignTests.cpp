@@ -96,6 +96,103 @@ endmodule
     CHECK(diags[4].code == diag::MultipleUDNTDrivers);
 }
 
+TEST_CASE("uwire nets merged with other nets through inout ports") {
+    auto& code = R"(
+module drv(inout uwire a, input d);
+    assign a = d;
+endmodule
+
+module none(inout uwire a);
+endmodule
+
+module two(inout wire a, input d, e);
+    assign a = d;
+    assign a = e;
+endmodule
+
+module pass(inout wire a, input d);
+    drv u(a, d);
+endmodule
+
+module half(inout uwire [1:0] a, input d);
+    assign a[0] = d;
+endmodule
+
+module top;
+    logic d, e;
+
+    // A single driver on either side.
+    uwire x1; drv u1(x1, d);
+    uwire x2; none u2(x2); assign x2 = d;
+    wire x3; drv u3(x3, d);
+    uwire x4; pass u4(x4, d);
+    uwire [1:0] x5; half u5(x5, d); assign x5[1] = e;
+
+    // Drivers on both sides, or in two instances.
+    uwire y1; drv v1(y1, d); assign y1 = e;
+    wire y2; drv v2(y2, d); assign y2 = e;
+    uwire y3; two v3(y3, d, e);
+    uwire y4; drv v4a(y4, d); drv v4b(y4, e);
+    wire y5; none v5(y5); assign y5 = d; assign y5 = e;
+    uwire y6; pass v6(y6, d); assign y6 = e;
+    uwire [1:0] y7; half v7(y7, d); assign y7[0] = e;
+endmodule
+)";
+
+    Compilation compilation;
+    AnalysisManager analysisManager;
+
+    auto diags = analyze(code, compilation, analysisManager);
+    REQUIRE(diags.size() == 7);
+    for (auto& diag : diags)
+        CHECK(diag.code == diag::MultipleUWireDrivers);
+}
+
+TEST_CASE("uwire nets merged with pass switch terminals through inout ports") {
+    auto& code = R"(
+module sw(inout wire p, q);
+    tran t(p, q);
+endmodule
+
+module ctl(inout wire p, q, c);
+    tranif1 t(p, q, c);
+endmodule
+
+module in_u(inout uwire p);
+endmodule
+
+module wrap(inout wire p, q);
+    sw s(p, q);
+endmodule
+
+module rsw(inout wire p, q, c);
+    rtranif0 t(p, q, c);
+endmodule
+
+module top;
+    // A pass switch terminal on a net merged with a uwire net.
+    uwire u1; wire v1; sw s1(u1, v1);
+    uwire u2; wire v2; wrap s2(u2, v2);
+    wire w3, x3; in_u a3(w3); tran t3(w3, x3);
+    uwire u6; wire v6, c6; rsw s6(v6, u6, c6);
+    wire w7, x7; in_u a7(w7); rtran t7(x7, w7);
+
+    // The control input of a pass switch, and pass switches on wires only.
+    uwire u4; wire v4, c4; ctl s4(v4, c4, u4);
+    uwire u8; wire v8, x8; rsw s8(v8, x8, u8);
+    wire w5, x5; sw s5(w5, x5);
+endmodule
+)";
+
+    Compilation compilation;
+    AnalysisManager analysisManager;
+
+    auto diags = analyze(code, compilation, analysisManager);
+    REQUIRE(diags.size() == 5);
+    for (auto& diag : diags)
+        CHECK(diag.code == diag::InOutUWireConn);
+}
+
 TEST_CASE("Multi-driven errors through call expressions from normal always block") {
     auto& code = R"(
 module top(input clk, input reset);

@@ -341,11 +341,17 @@ bool ValueExpressionBase::checkLValue(const ASTContext& context, const ValueSymb
             return false;
         }
 
+        // A uwire net can't connect to a bidirectional terminal of a pass switch [6.6.2].
+        // A uwire net can connect to an inout port; the drivers on both sides of the
+        // port then count toward its single driver, which analysis checks.
         if (symbol.kind == SymbolKind::Net &&
             symbol.as<NetSymbol>().netType.netKind == NetType::UWire &&
             flags.has(AssignFlags::InOutPort)) {
-            context.addDiag(diag::InOutUWireConn, varRange) << symbol.name;
-            return false;
+            auto inst = context.getInstance();
+            if (inst && inst->kind == SymbolKind::PrimitiveInstance) {
+                context.addDiag(diag::InOutUWireConn, varRange) << symbol.name;
+                return false;
+            }
         }
     }
     else {
