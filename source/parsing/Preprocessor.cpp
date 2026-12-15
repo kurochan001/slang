@@ -641,6 +641,31 @@ Token Preprocessor::nextRaw() {
     return token.withTrivia(alloc, trivia);
 }
 
+// Unless specified otherwise, a directive has to be all on one line [22.2]. Reports the
+// first of the given directive arguments that is on a later line than the directive.
+// Arguments that come from macro expansions are not checked, and a directive in the
+// middle of another is diagnosed elsewhere.
+static void checkDirectiveOnOneLine(Diagnostics& diagnostics, const SourceManager& sourceManager,
+                                    Token directive, std::initializer_list<Token> args) {
+    auto isOnLaterLine = [](Token token) {
+        for (auto& t : token.trivia()) {
+            if (t.kind == TriviaKind::EndOfLine || t.kind == TriviaKind::LineComment ||
+                t.kind == TriviaKind::DisabledText) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    for (auto arg : args) {
+        if (arg && !arg.isMissing() && isOnLaterLine(arg) &&
+            !sourceManager.isMacroLoc(arg.location())) {
+            diagnostics.add(diag::DirectiveMultiline, arg.location()) << directive.rawText();
+            return;
+        }
+    }
+}
+
 // Returns the location of the first character on the rest of the line after the given
 // token that is not white space or, if comments are allowed, part of a comment ending on
 // that line, or an invalid location if there is none. A token from a macro expansion is
@@ -887,6 +912,7 @@ Trivia Preprocessor::handleDefineDirective(Token directive) {
         name = consume();
     else
         name = expect(TokenKind::Identifier);
+    checkDirectiveOnOneLine(diagnostics, sourceManager, directive, {name});
 
     // Record the define name for the header guard candidate. The state transition
     // from LookingForDefine was already validated in handleDirectives; here we just
@@ -998,6 +1024,7 @@ std::pair<Trivia, Trivia> Preprocessor::handleMacroUsage(Token directive) {
 
 Trivia Preprocessor::handleIfDefDirective(Token directive, bool inverted, Token savedLastSeen) {
     auto& expr = parseConditionalExprTop();
+    checkDirectiveOnOneLine(diagnostics, sourceManager, directive, {expr.getFirstToken()});
     bool take = false;
     if (branchStack.empty() || branchStack.back().currentActive) {
         // decide whether the branch is taken or skipped
@@ -1028,6 +1055,7 @@ Trivia Preprocessor::handleIfDefDirective(Token directive, bool inverted, Token 
 
 Trivia Preprocessor::handleElsIfDirective(Token directive) {
     auto& expr = parseConditionalExprTop();
+    checkDirectiveOnOneLine(diagnostics, sourceManager, directive, {expr.getFirstToken()});
     bool take = shouldTakeElseBranch(directive.location(), &expr);
     return parseBranchDirective(directive, &expr, take);
 }
@@ -1226,6 +1254,8 @@ Trivia Preprocessor::handleTimeScaleDirective(Token directive) {
 
     auto slash = expect(TokenKind::Slash);
     success |= expectTimeScaleSpecifier(precisionToken, precision);
+    checkDirectiveOnOneLine(diagnostics, sourceManager, directive,
+                            {unitToken, slash, precisionToken});
 
     if (success) {
         // Precision must be equal to or smaller than the unit (i.e. more precise).
@@ -1322,6 +1352,7 @@ Trivia Preprocessor::handleDefaultNetTypeDirective(Token directive) {
         addDiag(diag::ExpectedNetType, loc);
         netType = Token::createMissing(alloc, TokenKind::WireKeyword, loc);
     }
+    checkDirectiveOnOneLine(diagnostics, sourceManager, directive, {netType});
 
     auto result = alloc.emplace<DefaultNetTypeDirectiveSyntax>(directive, netType);
     return Trivia(TriviaKind::Directive, result);
@@ -1329,6 +1360,7 @@ Trivia Preprocessor::handleDefaultNetTypeDirective(Token directive) {
 
 Trivia Preprocessor::handleUndefDirective(Token directive) {
     Token nameToken = expect(TokenKind::Identifier);
+    checkDirectiveOnOneLine(diagnostics, sourceManager, directive, {nameToken});
     auto result = alloc.emplace<UndefDirectiveSyntax>(directive, nameToken);
 
     if (!nameToken.isMissing()) {
@@ -1360,6 +1392,7 @@ Trivia Preprocessor::handleBeginKeywordsDirective(Token directive) {
     checkOutsideDesignElement(directive);
 
     Token versionToken = expect(TokenKind::StringLiteral);
+    checkDirectiveOnOneLine(diagnostics, sourceManager, directive, {versionToken});
     if (!versionToken.isMissing()) {
         auto versionOpt = LF::getKeywordVersion(versionToken.valueText());
         if (!versionOpt)
@@ -1488,6 +1521,7 @@ Trivia Preprocessor::handleUnconnectedDriveDirective(Token directive) {
         addDiag(diag::ExpectedDriveStrength, loc);
         strength = Token::createMissing(alloc, TokenKind::Pull0Keyword, loc);
     }
+    checkDirectiveOnOneLine(diagnostics, sourceManager, directive, {strength});
 
     auto result = alloc.emplace<UnconnectedDriveDirectiveSyntax>(directive, strength);
     return Trivia(TriviaKind::Directive, result);
@@ -1528,6 +1562,7 @@ Trivia Preprocessor::handleDefaultDecayTimeDirective(Token directive) {
 
     if (!time)
         time = expect(TokenKind::IntegerLiteral);
+    checkDirectiveOnOneLine(diagnostics, sourceManager, directive, {time});
 
     auto result = alloc.emplace<DefaultDecayTimeDirectiveSyntax>(directive, time);
     return Trivia(TriviaKind::Directive, result);
@@ -1537,6 +1572,7 @@ Trivia Preprocessor::handleDefaultTriregStrengthDirective(Token directive) {
     checkOutsideDesignElement(directive);
 
     auto strength = expect(TokenKind::IntegerLiteral);
+    checkDirectiveOnOneLine(diagnostics, sourceManager, directive, {strength});
 
     auto result = alloc.emplace<DefaultTriregStrengthDirectiveSyntax>(directive, strength);
     return Trivia(TriviaKind::Directive, result);
