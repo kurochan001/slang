@@ -7,6 +7,7 @@
 //------------------------------------------------------------------------------
 #include "Builtins.h"
 
+#include "slang/ast/ASTVisitor.h"
 #include "slang/ast/Compilation.h"
 #include "slang/ast/EvalContext.h"
 #include "slang/ast/SystemSubroutine.h"
@@ -82,6 +83,46 @@ public:
     }
 };
 
+// Returns true if the expression refers to an element of a dynamically sized
+// array or to a non-static property of a class object.
+static bool refersToDynamicElement(const Expression& expr) {
+    bool result = false;
+    auto isDynamicArray = [](const Expression& value) {
+        auto& type = value.type->getCanonicalType();
+        return type.isUnpackedArray() && !type.hasFixedRange();
+    };
+    auto isObjectProperty = [](const Symbol& symbol) {
+        return symbol.kind == SymbolKind::ClassProperty &&
+               symbol.as<ClassPropertySymbol>().lifetime == VariableLifetime::Automatic;
+    };
+
+    expr.visit(makeVisitor(
+        [&](auto&, const NamedValueExpression& named) {
+            // A property named without a handle is accessed through 'this'.
+            if (isObjectProperty(named.symbol))
+                result = true;
+        },
+        [&](auto& v, const ElementSelectExpression& sel) {
+            if (isDynamicArray(sel.value()))
+                result = true;
+            else
+                v.visitDefault(sel);
+        },
+        [&](auto& v, const RangeSelectExpression& sel) {
+            if (isDynamicArray(sel.value()))
+                result = true;
+            else
+                v.visitDefault(sel);
+        },
+        [&](auto& v, const MemberAccessExpression& access) {
+            if (access.value().type->isClass() && isObjectProperty(access.member))
+                result = true;
+            else
+                v.visitDefault(access);
+        }));
+    return result;
+}
+
 class TypenameFunction : public SystemSubroutine {
 public:
     TypenameFunction() : SystemSubroutine(KnownSystemName::Typename, SubroutineKind::Function) {}
@@ -106,6 +147,14 @@ public:
                        const CallExpression::SystemCallInfo&) const final {
         if (!noHierarchical(context, *args[0]))
             return nullptr;
+
+        // As with hierarchical references, an expression that refers to an
+        // element of a dynamic object can't be used as an elaboration-time
+        // constant [20.6.1].
+        if (refersToDynamicElement(*args[0])) {
+            context.addDiag(diag::SysFuncDynamicNotAllowed, args[0]->sourceRange) << name;
+            return nullptr;
+        }
 
         TypePrinter printer;
         printer.append(*args[0]->type);
