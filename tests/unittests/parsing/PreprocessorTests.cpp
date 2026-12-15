@@ -1419,6 +1419,43 @@ TEST_CASE("`line directive split across lines") {
     CHECK(diagnostics[1].code == diag::LineDirectiveMultiline);
 }
 
+TEST_CASE("Directives split across lines") {
+    // Directives have to be on one line unless specified otherwise [22.2].
+    auto& text = R"(
+`define TS 1ns / 1ps
+`timescale `TS
+`timescale 1 ns / 10 ps // comment
+`timescale 1ns
+  / 1ps
+`timescale
+  1ns / 1ps
+`default_nettype
+  wire
+`define
+  A 1
+`undef
+  A
+`ifdef
+  A
+`endif
+`begin_keywords
+  "1800-2017"
+`end_keywords
+`unconnected_drive
+  pull1
+`nounconnected_drive
+`default_decay_time
+  10
+`default_trireg_strength
+  20
+)";
+    preprocess(text);
+
+    REQUIRE(diagnostics.size() == 10);
+    for (auto& diag : diagnostics)
+        CHECK(diag.code == diag::DirectiveMultiline);
+}
+
 TEST_CASE("`line directive followed by text on the same line") {
     // Only white space may follow it; comments are not allowed [22.12].
     auto& text = "`define LN 5\n"
