@@ -1419,6 +1419,27 @@ TEST_CASE("`line directive split across lines") {
     CHECK(diagnostics[1].code == diag::LineDirectiveMultiline);
 }
 
+TEST_CASE("`line directive followed by text on the same line") {
+    // Only white space may follow it; comments are not allowed [22.12].
+    auto& text = "`define LN 5\n"
+                 "`line 3 \"a.sv\" 0\n"
+                 "`line 4 \"b.sv\" 0 \t \n"
+                 "`line `LN \"c.sv\" 0\n"
+                 "// comment on its own line\n"
+                 "`line 6 \"d.sv\" 0 // comment\n"
+                 "`line 7 \"e.sv\" 0 /* comment */\n"
+                 "`line 8 \"f.sv\" 0 module\n"
+                 "`line `LN \"g.sv\" 0 // comment\n"
+                 "endmodule\n";
+    preprocess(text);
+
+    REQUIRE(diagnostics.size() == 4);
+    CHECK(diagnostics[0].code == diag::LineDirectiveTrailingText);
+    CHECK(diagnostics[1].code == diag::LineDirectiveTrailingText);
+    CHECK(diagnostics[2].code == diag::LineDirectiveTrailingText);
+    CHECK(diagnostics[3].code == diag::LineDirectiveTrailingText);
+}
+
 TEST_CASE("Directive in the middle of another directive") {
     // A directive can't appear in the middle of another one, though a macro
     // usage can, and a directive can follow a complete one on the same line [22.2].
