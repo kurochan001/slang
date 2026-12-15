@@ -2577,32 +2577,76 @@ static bool holdsClassHandle(const Type& type) {
     return false;
 }
 
+// The first member of an untagged union, which is what a stream takes from it
+// [11.4.14.1], or nullptr if the type is not such a union.
+static const Type* streamedUnionMember(const Type& type) {
+    auto& ct = type.getCanonicalType();
+    if (!ct.isUnpackedUnion() || ct.isTaggedUnion())
+        return nullptr;
+
+    auto& fields = ct.as<UnpackedUnionType>().fields;
+    return fields.empty() ? nullptr : &fields[0]->getType();
+}
+
+// The width that a stream takes from a value of a fixed-size type. It differs from the
+// type's bit-stream width only for an untagged union, which gives its first member.
+static uint64_t fixedStreamWidth(const Type& type) {
+    auto& ct = type.getCanonicalType();
+    if (ct.kind == SymbolKind::FixedSizeUnpackedArrayType) {
+        auto& fsua = ct.as<FixedSizeUnpackedArrayType>();
+        return fixedStreamWidth(fsua.elementType) * fsua.range.width();
+    }
+
+    if (ct.isUnpackedStruct()) {
+        uint64_t width = 0;
+        for (auto field : ct.as<UnpackedStructType>().fields)
+            width += fixedStreamWidth(field->getType());
+        return width;
+    }
+
+    if (auto member = streamedUnionMember(ct))
+        return fixedStreamWidth(*member);
+
+    return ct.getBitstreamWidth();
+}
+
 // The bits of a stream operand that are known at compile time: a class handle
-// adds none, as a dynamically sized array adds none.
+// adds none, as a dynamically sized array adds none, and an untagged union adds
+// those of its first member.
 static uint64_t knownStreamWidth(const Type& type) {
     auto& ct = type.getCanonicalType();
-    if (!holdsClassHandle(ct))
-        return ct.getBitstreamWidth();
+    if (ct.isClass())
+        return 0;
 
     if (ct.kind == SymbolKind::FixedSizeUnpackedArrayType) {
         auto& fsua = ct.as<FixedSizeUnpackedArrayType>();
         return knownStreamWidth(fsua.elementType) * fsua.range.width();
     }
 
-    uint64_t width = 0;
     if (ct.isUnpackedStruct()) {
+        uint64_t width = 0;
         for (auto field : ct.as<UnpackedStructType>().fields)
             width += knownStreamWidth(field->getType());
+        return width;
     }
-    return width;
+
+    if (auto member = streamedUnionMember(ct))
+        return knownStreamWidth(*member);
+
+    return ct.getBitstreamWidth();
 }
 
 // A stream operand that is a class handle is streamed member by member, and a null handle
 // is skipped [11.4.14.1], so a class whose members lead back to it can be streamed: only a
 // cycle among the objects themselves is undefined. Bit-stream casts still reject such a class.
+// An untagged union is streamed by its first member wherever the stream meets it, though it
+// is not a bit-stream type [6.24.3].
 static bool isStreamableType(const Type& type, bool isDestination,
                              SmallVectorBase<const Type*>& classes) {
     auto& ct = type.getCanonicalType();
+    if (auto member = streamedUnionMember(ct))
+        return isStreamableType(*member, isDestination, classes);
+
     if (ct.isUnpackedArray()) {
         if (isDestination && ct.isAssociativeArray())
             return false;
@@ -2617,7 +2661,7 @@ static bool isStreamableType(const Type& type, bool isDestination,
         return true;
     }
 
-    if (ct.isClass() && ct.as<ClassType>().hasCycles()) {
+    if (ct.isClass() && !ct.as<ClassType>().isInterface) {
         if (std::ranges::find(classes, &ct) != classes.end())
             return true;
 
@@ -2724,13 +2768,6 @@ Expression& StreamingConcatenationExpression::fromSyntax(
         }
 
         if (argSyntax->expression->kind != SyntaxKind::StreamingConcatenationExpression) {
-            // Unpacked unions get "unwrapped" to their first member when streaming.
-            if (argType->isUnpackedUnion() && !argType->isTaggedUnion()) {
-                auto& uu = argType->getCanonicalType().as<UnpackedUnionType>();
-                if (!uu.fields.empty())
-                    argType = &uu.fields[0]->getType();
-            }
-
             SmallVector<const Type*> classes;
             if (!isStreamableType(*argType, isDestination, classes)) {
                 context.addDiag(diag::BadStreamExprType, arg.sourceRange) << *arg.type;
@@ -2750,7 +2787,7 @@ Expression& StreamingConcatenationExpression::fromSyntax(
         }
         else if (withExpr) {
             if (constantWithWidth) {
-                auto rangeBits = checkedMulU64(argType->getArrayElementType()->getBitstreamWidth(),
+                auto rangeBits = checkedMulU64(fixedStreamWidth(*argType->getArrayElementType()),
                                                *constantWithWidth);
                 if (!rangeBits || rangeBits > Type::MaxBitWidth) {
                     context.addDiag(diag::ObjectTooLarge, withExpr->sourceRange);

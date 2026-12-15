@@ -74,6 +74,15 @@ static DynamicSize dynamicBitstreamSize(const Type& type, BitstreamSizeMode mode
     if (type.isString())
         return {mode == BitstreamSizeMode::DestEmpty ? 0u : CHAR_BIT, 0u};
 
+    if (type.isUnpackedUnion()) {
+        // Only a stream takes an unpacked union: an untagged one by its
+        // first member [11.4.14.1].
+        auto& fields = type.getCanonicalType().as<UnpackedUnionType>().fields;
+        if (fields.empty())
+            return {};
+        return dynamicBitstreamSize(fields[0]->getType(), mode, inStream);
+    }
+
     bool fills = false;
     auto handleField = [&](const ValueSymbol& field) {
         auto elemSize = dynamicBitstreamSize(field.getType(), mode, inStream);
@@ -394,6 +403,31 @@ static SVInt slicePacked(PackIterator& iter, const PackIterator iterEnd, uint64_
 }
 
 /// Performs unpack operation on a bit-stream.
+// The width that a stream takes from a value of a fixed-size type. It differs from the
+// type's bit-stream width only for an untagged union, which gives its first member
+// [11.4.14.1].
+static uint64_t fixedStreamWidth(const Type& type) {
+    auto& ct = type.getCanonicalType();
+    if (ct.kind == SymbolKind::FixedSizeUnpackedArrayType) {
+        auto& fsua = ct.as<FixedSizeUnpackedArrayType>();
+        return fixedStreamWidth(fsua.elementType) * fsua.range.width();
+    }
+
+    if (ct.isUnpackedStruct()) {
+        uint64_t width = 0;
+        for (auto field : ct.as<UnpackedStructType>().fields)
+            width += fixedStreamWidth(field->getType());
+        return width;
+    }
+
+    if (ct.isUnpackedUnion() && !ct.isTaggedUnion()) {
+        auto& fields = ct.as<UnpackedUnionType>().fields;
+        return fields.empty() ? 0 : fixedStreamWidth(fields[0]->getType());
+    }
+
+    return ct.getBitstreamWidth();
+}
+
 static ConstantValue unpackBitstream(const Type& type, PackIterator& iter,
                                      const PackIterator iterEnd, uint64_t& bit,
                                      uint64_t& dynamicSize) {
@@ -447,9 +481,8 @@ static ConstantValue unpackBitstream(const Type& type, PackIterator& iter,
             // sized item in the destination to the remaining size; any remaining dynamically
             // sized items are left empty.
             if (dynamicSize > 0) {
-                auto elemWidth = type.getArrayElementType()->isFixedSize()
-                                     ? type.getArrayElementType()->getBitstreamWidth()
-                                     : dynamicSize;
+                auto& elemType = *type.getArrayElementType();
+                auto elemWidth = elemType.isFixedSize() ? fixedStreamWidth(elemType) : dynamicSize;
 
                 // If element is dynamically sized, num = 1
                 // For bit-stream casting, dynamicSize % elemWidth == 0 and num = dynamicSize /
@@ -482,6 +515,17 @@ static ConstantValue unpackBitstream(const Type& type, PackIterator& iter,
             buffer.emplace_back(unpackBitstream(field->getType(), iter, iterEnd, bit, dynamicSize));
 
         return constContainer(ct, buffer);
+    }
+
+    if (type.isUnpackedUnion()) {
+        // A stream unpacks into the first member of an untagged union [11.4.14.1, 11.4.14.3].
+        auto& ct = type.getCanonicalType().as<UnpackedUnionType>();
+        SLANG_ASSERT(!ct.isTagged && !ct.fields.empty());
+
+        SVUnion result;
+        result.activeMember = 0u;
+        result.value = unpackBitstream(ct.fields[0]->getType(), iter, iterEnd, bit, dynamicSize);
+        return result;
     }
 
     // All other types should have been filtered out as errors before getting here.
@@ -815,7 +859,7 @@ static bool unpackConcatenation(const StreamingConcatenationExpression& lhs, Pac
                 auto elemType = arrayType.getArrayElementType();
                 SLANG_ASSERT(elemType);
 
-                auto withSize = checkedMulU64(elemType->getBitstreamWidth(), with.width());
+                auto withSize = checkedMulU64(fixedStreamWidth(*elemType), with.width());
                 if (!withSize || withSize > Type::MaxBitWidth) {
                     context.addDiag(diag::ObjectTooLarge, stream.withExpr->sourceRange);
                     return false;

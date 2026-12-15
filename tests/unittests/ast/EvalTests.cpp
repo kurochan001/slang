@@ -3091,6 +3091,89 @@ endfunction: factorial
     NO_SESSION_ERRORS;
 }
 
+TEST_CASE("Streaming untagged unions const evaluation") {
+    ScriptSession session;
+    session.eval(R"(
+typedef union { byte m; int n; } U;
+typedef struct { byte p; U u; byte r; } S;
+typedef struct { byte a; U u; } Inner;
+typedef union { Inner x; longint y; } Outer;
+function automatic int packFirst();
+    U u;
+    bit [15:0] r;
+    u.m = 8'h5a;
+    r = {>>{u, 8'hc3}};
+    return r;
+endfunction
+function automatic int unpackTop();
+    U u;
+    {>>{u}} = 8'h5a;
+    return u.m;
+endfunction
+function automatic int packStruct();
+    S s;
+    bit [23:0] r;
+    s.p = 8'h0a; s.u.m = 8'h0b; s.r = 8'h0c;
+    r = {>>{s}};
+    return r;
+endfunction
+function automatic int unpackStruct();
+    S s;
+    {>>{s}} = 24'ha1b2c3;
+    return {s.p, s.u.m, s.r};
+endfunction
+function automatic int packAssoc();
+    U a[int];
+    bit [15:0] r;
+    a[7].m = 8'h77; a[2].m = 8'h22;
+    r = {>>{a}};
+    return r;
+endfunction
+function automatic int unpackArray();
+    U a[1:0];
+    {<<8{a}} = 16'hbeef;
+    return {a[1].m, a[0].m};
+endfunction
+function automatic int packWith();
+    U a[0:3];
+    bit [15:0] r;
+    foreach (a[i]) a[i].m = 8'(i + 1);
+    r = {>>{a with [1:2]}};
+    return r;
+endfunction
+function automatic int packOuter();
+    Outer o;
+    bit [15:0] r;
+    o.x.a = 8'h31; o.x.u.m = 8'h32;
+    r = {>>{o}};
+    return r;
+endfunction
+function automatic int unpackQueue();
+    U q[$];
+    {>>{q}} = 24'h414243;
+    return {8'(q.size()), q[0].m, q[1].m, q[2].m};
+endfunction
+function automatic int unpackWithQueue();
+    U u;
+    byte q[$];
+    {>>{u, q}} = {>>{8'h01, 8'h02, 8'h03}};
+    return {u.m, q[0], q[1], 8'(q.size())};
+endfunction
+)");
+
+    CHECK(session.eval("packFirst()").integer() == 0x5ac3);
+    CHECK(session.eval("unpackTop()").integer() == 0x5a);
+    CHECK(session.eval("packStruct()").integer() == 0x0a0b0c);
+    CHECK(session.eval("unpackStruct()").integer() == 0xa1b2c3);
+    CHECK(session.eval("packAssoc()").integer() == 0x2277);
+    CHECK(session.eval("unpackArray()").integer() == 0xefbe);
+    CHECK(session.eval("packWith()").integer() == 0x0203);
+    CHECK(session.eval("packOuter()").integer() == 0x3132);
+    CHECK(session.eval("unpackQueue()").integer() == 0x03414243);
+    CHECK(session.eval("unpackWithQueue()").integer() == 0x01020302);
+    NO_SESSION_ERRORS;
+}
+
 TEST_CASE("Stream with const evaluation") {
     ScriptSession session;
     session.eval(R"(

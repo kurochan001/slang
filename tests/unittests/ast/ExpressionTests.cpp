@@ -2005,6 +2005,73 @@ module sub(input bit[3:0] a[0:3], output byte b);
         CHECK(testBitstream(test) == 0);
 }
 
+TEST_CASE("Streaming untagged unions inside other types") {
+    auto tree = SyntaxTree::fromText(R"(
+typedef union { byte m; int n; } U;
+typedef union tagged { byte m; int n; } TU;
+typedef union { real r; byte b; } RU;
+typedef union { byte b; real r; } BR;
+typedef struct { byte p; U u; byte r; } S;
+typedef struct { byte a; U u; } Inner;
+typedef union { Inner x; longint y; } Outer;
+typedef bit [23:0] W24;
+class C;
+    byte a;
+    U u;
+endclass
+
+module m;
+    S s;
+    U au[int];
+    U fa[1:0];
+    U ra[0:3];
+    U qa[$];
+    Outer o;
+    struct { BR v; } sb;
+    struct { TU t; } st;
+    struct { RU v; } sr;
+    C c = new;
+    U u;
+    byte q[$];
+    bit [7:0] r8;
+    bit [15:0] r16;
+    bit [23:0] r24;
+    initial begin
+        r24 = {>>{s}};
+        {>>{s}} = 24'h0a0b0c;
+        r16 = {>>{au}};
+        r16 = {>>{fa}};
+        {<<8{fa}} = 16'hbeef;
+        r16 = {>>{ra with [1:2]}};
+        r16 = {>>{qa}};
+        r16 = {>>{o}};
+        r8 = {>>{sb}};
+        r16 = {>>{c}};
+        {>>{u, q}} = {>>{8'h01, 8'h02, 8'h03}};
+
+        r8 = {>>{st}};
+        r8 = {>>{sr}};
+        r16 = {>>{s}};
+        r24 = W24'(s);
+        r24 = $bits(s);
+        {>>{r24}} = s;
+    end
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() == 6);
+    CHECK(diags[0].code == diag::BadStreamExprType);
+    CHECK(diags[1].code == diag::BadStreamExprType);
+    CHECK(diags[2].code == diag::BadStreamSize);
+    CHECK(diags[3].code == diag::BadConversion);
+    CHECK(diags[4].code == diag::BitsNotBitstream);
+    CHECK(diags[5].code == diag::BadStreamSourceType);
+}
+
 TEST_CASE("Stream expression with") {
     struct {
         std::string sv;
