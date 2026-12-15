@@ -2371,6 +2371,51 @@ endmodule
     CHECK(diags[0].code == diag::SysFuncHierarchicalNotAllowed);
 }
 
+TEST_CASE("$typename references to elements of dynamic objects") {
+    auto tree = SyntaxTree::fromText(R"(
+class C;
+    int x;
+    static int sx;
+    localparam string c1 = $typename(x);
+endclass
+
+module m;
+    byte fixed[2];
+    byte dyn[];
+    int q[$];
+    int aa[string];
+    C obj;
+
+    localparam string p1 = $typename(fixed[0]);
+    localparam string p2 = $typename(dyn);
+    localparam string p3 = $typename(dyn[0]);
+    localparam string p4 = $typename(q[1:0]);
+    localparam string p5 = $typename(aa["a"]);
+    localparam string p6 = $typename(obj.x);
+    localparam string p7 = $typename(obj.sx);
+
+    initial begin
+        string s;
+        s = $typename(dyn[0]);
+        s = $typename(obj.x);
+    end
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto diags = compilation.getAllDiagnostics().filter(DefaultIgnoreWarnings);
+    REQUIRE(diags.size() == 5);
+    for (auto& diag : diags)
+        CHECK(diag.code == diag::SysFuncDynamicNotAllowed);
+
+    auto& root = compilation.getRoot();
+    CHECK(root.lookupName<ParameterSymbol>("m.p1").getValue().str() == "byte");
+    CHECK(root.lookupName<ParameterSymbol>("m.p2").getValue().str() == "byte$[]");
+    CHECK(root.lookupName<ParameterSymbol>("m.p7").getValue().str() == "int");
+}
+
 TEST_CASE("$isunbounded argument errors") {
     auto tree = SyntaxTree::fromText(R"(
 module m;

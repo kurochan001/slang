@@ -1176,6 +1176,7 @@ error SequenceMethodLocalVar "local variables can only be passed to sequences on
 error SequenceMatchedOutsideAssertion "'matched' method can only be called from a sequence expression"
 error PlaRangeInAscendingOrder "PLA {} must be declared with ascending ranges, but has type {}"
 error SysFuncHierarchicalNotAllowed "hierarchical references are not allowed in calls to '{}'"
+error SysFuncDynamicNotAllowed "references to elements of dynamic objects are not allowed in calls to '{}'"
 error TypeIsNotAClass "{} is not a class type"
 error ExpectedNetRef "expected a reference to a net"
 error ExpectedScalarNetRef "expected a scalar net or a bit-select of a vector net"
