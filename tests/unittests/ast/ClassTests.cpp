@@ -3466,6 +3466,69 @@ endmodule
     CHECK(diags[3].code == diag::BadStreamCast);
 }
 
+TEST_CASE("Streaming classes whose members lead back to them") {
+    auto tree = SyntaxTree::fromText(R"(
+typedef class B;
+class Node;
+    byte payload;
+    Node next;
+endclass
+class A;
+    byte x;
+    B b;
+endclass
+class B;
+    bit [3:0] y;
+    A a;
+endclass
+class Holder;
+    byte h;
+    Node n;
+endclass
+class Bad;
+    real r;
+    Bad next;
+endclass
+
+module m;
+    typedef struct { Node n; byte b; } S;
+    Node item = new;
+    Node arr[2];
+    A a = new;
+    Holder ho = new;
+    S s;
+    Bad bad;
+    byte r8;
+    bit [15:0] r16;
+    byte q[$];
+    initial begin
+        r8 = {>>{item}};
+        {>>{item}} = 8'h55;
+        r16 = {>>{arr}};
+        r16 = {<<8{a}};
+        q = {>>{ho}};
+        {>>{s}} = 16'h1234;
+        {>>{item, q}} = {>>{r16}};
+
+        r8 = {>>{bad}};
+        r8 = byte'(item);
+        r8 = $bits(item);
+        {>>{r8}} = item;
+    end
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() == 4);
+    CHECK(diags[0].code == diag::BadStreamExprType);
+    CHECK(diags[1].code == diag::BadConversion);
+    CHECK(diags[2].code == diag::BitsNotBitstream);
+    CHECK(diags[3].code == diag::BadStreamSourceType);
+}
+
 TEST_CASE("Class bitstream of this with inaccessible base class members") {
     auto tree = SyntaxTree::fromText(R"(
 class B;

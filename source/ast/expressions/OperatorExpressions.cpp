@@ -14,6 +14,7 @@
 #include "slang/ast/Patterns.h"
 #include "slang/ast/expressions/ConversionExpression.h"
 #include "slang/ast/expressions/MiscExpressions.h"
+#include "slang/ast/symbols/ClassSymbols.h"
 #include "slang/ast/symbols/ParameterSymbols.h"
 #include "slang/ast/symbols/VariableSymbols.h"
 #include "slang/ast/types/AllTypes.h"
@@ -2596,6 +2597,42 @@ static uint64_t knownStreamWidth(const Type& type) {
     return width;
 }
 
+// A stream operand that is a class handle is streamed member by member, and a null handle
+// is skipped [11.4.14.1], so a class whose members lead back to it can be streamed: only a
+// cycle among the objects themselves is undefined. Bit-stream casts still reject such a class.
+static bool isStreamableType(const Type& type, bool isDestination,
+                             SmallVectorBase<const Type*>& classes) {
+    auto& ct = type.getCanonicalType();
+    if (ct.isUnpackedArray()) {
+        if (isDestination && ct.isAssociativeArray())
+            return false;
+        return isStreamableType(*ct.getArrayElementType(), isDestination, classes);
+    }
+
+    if (ct.isUnpackedStruct()) {
+        for (auto field : ct.as<UnpackedStructType>().fields) {
+            if (!isStreamableType(field->getType(), isDestination, classes))
+                return false;
+        }
+        return true;
+    }
+
+    if (ct.isClass() && ct.as<ClassType>().hasCycles()) {
+        if (std::ranges::find(classes, &ct) != classes.end())
+            return true;
+
+        classes.push_back(&ct);
+        for (auto& prop : ct.as<ClassType>().properties()) {
+            if (!isStreamableType(prop.getType(), isDestination, classes))
+                return false;
+        }
+        classes.pop_back();
+        return true;
+    }
+
+    return isDestination ? type.isBitstreamUnpackTarget() : type.isBitstreamType();
+}
+
 Expression& StreamingConcatenationExpression::fromSyntax(
     Compilation& comp, const StreamingConcatenationExpressionSyntax& syntax,
     const ASTContext& context, const Type* assignmentTarget) {
@@ -2694,7 +2731,8 @@ Expression& StreamingConcatenationExpression::fromSyntax(
                     argType = &uu.fields[0]->getType();
             }
 
-            if (isDestination ? !argType->isBitstreamUnpackTarget() : !argType->isBitstreamType()) {
+            SmallVector<const Type*> classes;
+            if (!isStreamableType(*argType, isDestination, classes)) {
                 context.addDiag(diag::BadStreamExprType, arg.sourceRange) << *arg.type;
                 return badResult();
             }
