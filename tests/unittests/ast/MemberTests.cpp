@@ -1120,6 +1120,39 @@ endmodule
     CHECK(diags[6].code == diag::InvalidCycleDelay);
 }
 
+TEST_CASE("Clocking skew real value must be a time literal") {
+    auto tree = SyntaxTree::fromText(R"(
+`timescale 1ns/1ps
+module m;
+    logic clk, a, b, c, d, e, f, g, h;
+    clocking cb @(posedge clk);
+        input #2 a;
+        input #0 b;
+        input #1.5ns c;
+        input #(2.0) d;
+        input #1step e;
+        input #1.5 f;
+        output #(0.25) g;
+        input #(shortreal'(1.5)) h;
+    endclocking
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() == 3);
+    CHECK(diags[0].code == diag::InvalidClockingSkew);
+    CHECK(diags[1].code == diag::InvalidClockingSkew);
+    CHECK(diags[2].code == diag::InvalidClockingSkew);
+
+    auto& sm = *compilation.getSourceManager();
+    CHECK(sm.getLineNumber(diags[0].location) == 11);
+    CHECK(sm.getLineNumber(diags[1].location) == 12);
+    CHECK(sm.getLineNumber(diags[2].location) == 13);
+}
+
 TEST_CASE("Multiple clocking blocks with ifaces") {
     auto tree = SyntaxTree::fromText(R"(
 interface bus_A (input clk);

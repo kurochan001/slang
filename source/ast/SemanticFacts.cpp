@@ -428,15 +428,22 @@ ClockingSkew ClockingSkew::fromSyntax(const ClockingSkewSyntax& syntax, const AS
             // The skew must be a time literal or evaluate to a non-negative
             // integer [14.3]. A negative integer has always been a hard error;
             // other tools only warn about the remaining cases, so we do too.
-            auto cv = context.eval(result.delay->as<DelayControl>().expr);
+            auto& expr = result.delay->as<DelayControl>().expr;
+            auto cv = context.eval(expr);
             if (cv.isInteger()) {
                 if (cv.integer().hasUnknown())
                     context.addDiag(diag::InvalidClockingSkew, result.delay->sourceRange);
                 else
                     context.requirePositive(cv.integer(), result.delay->sourceRange);
             }
-            else if (cv.isReal() && double(cv.real()) < 0) {
-                context.addDiag(diag::InvalidClockingSkew, result.delay->sourceRange);
+            else if (cv.isReal() || cv.isShortReal()) {
+                // A real value that is not a whole number can only be
+                // given as a time literal.
+                double value = cv.isReal() ? double(cv.real()) : double(float(cv.shortReal()));
+                if (value < 0 ||
+                    (std::trunc(value) != value && expr.kind != ExpressionKind::TimeLiteral)) {
+                    context.addDiag(diag::InvalidClockingSkew, result.delay->sourceRange);
+                }
             }
         }
     }
