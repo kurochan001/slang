@@ -3715,9 +3715,13 @@ module m;
         i = $sscanf(s, fmt, i, j, r);
         i = $sscanf(s, "no conversions");
 
+        // Excess arguments are ignored [21.3.4.3].
+        i = $sscanf(s, "%d", i, j);
+        i = $fscanf(fd, "%*d %d", i, j, r);
+        i = $sscanf(s, "abc", i);
+
         // Invalid uses.
         i = $sscanf(s, "%d %d", i);
-        i = $sscanf(s, "%d", i, j);
         i = $sscanf(s, "%q", i);
         i = $sscanf(s, "%5.2f", r);
         i = $sscanf(s, "%d", us);
@@ -3734,17 +3738,16 @@ endmodule
     compilation.addSyntaxTree(tree);
 
     auto& diags = compilation.getAllDiagnostics();
-    REQUIRE(diags.size() == 10);
+    REQUIRE(diags.size() == 9);
     CHECK(diags[0].code == diag::FormatNoArgument);
-    CHECK(diags[1].code == diag::FormatTooManyArgs);
+    CHECK(diags[1].code == diag::UnknownFormatSpecifier);
     CHECK(diags[2].code == diag::UnknownFormatSpecifier);
-    CHECK(diags[3].code == diag::UnknownFormatSpecifier);
+    CHECK(diags[3].code == diag::FormatMismatchedType);
     CHECK(diags[4].code == diag::FormatMismatchedType);
     CHECK(diags[5].code == diag::FormatMismatchedType);
     CHECK(diags[6].code == diag::FormatMismatchedType);
-    CHECK(diags[7].code == diag::FormatMismatchedType);
-    CHECK(diags[8].code == diag::MissingFormatSpecifier);
-    CHECK(diags[9].code == diag::EmptyArgNotAllowed);
+    CHECK(diags[7].code == diag::MissingFormatSpecifier);
+    CHECK(diags[8].code == diag::EmptyArgNotAllowed);
 }
 
 TEST_CASE("Value plusargs format string checking") {
