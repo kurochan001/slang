@@ -778,6 +778,48 @@ endmodule
     CHECK(foo.getValue().integer() == 3);
 }
 
+TEST_CASE("Duplicate names in uninstantiated generate blocks") {
+    auto tree = SyntaxTree::fromText(R"(
+module m #(parameter int p = 1);
+    if (p == 1) begin : sel
+        int w;
+    end
+    else begin : sel
+        int w;
+        if (p == 2) begin : inner int a; end
+        else begin : inner int a; end
+    end
+
+    if (p == 0) begin : off
+        int v;
+        int v;
+        logic v;
+        assign undeclared = 1;
+    end
+
+    for (genvar i = 0; i < 0; i++) begin : none
+        int x;
+        int x;
+    end
+
+    case (p)
+        5: begin : c int y; int y; end
+        default: begin : c int y; end
+    endcase
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() == 4);
+    CHECK(diags[0].code == diag::Redefinition);
+    CHECK(diags[1].code == diag::RedefinitionDifferentType);
+    CHECK(diags[2].code == diag::Redefinition);
+    CHECK(diags[3].code == diag::Redefinition);
+}
+
 TEST_CASE("Cross-CU definition lookup") {
     auto tree1 = SyntaxTree::fromText(R"(
 module m #(parameter int count = 0);
