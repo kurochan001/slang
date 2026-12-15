@@ -274,12 +274,19 @@ protected:
         // of their lvalue target.
         if (stmt.isForce && stmt.assignment.kind == ExpressionKind::Assignment) {
             auto& assign = stmt.assignment.as<AssignmentExpression>();
+            forceTargets.push_back(&assign.left());
             this->visit(assign.left());
             this->visit(assign.right());
         }
         else {
             this->visitStmt(stmt);
         }
+    }
+
+    void handle(const ProceduralDeassignStatement& stmt) {
+        if (stmt.isRelease)
+            forceTargets.push_back(&stmt.lvalue);
+        this->visitStmt(stmt);
     }
 
     void handle(const AssignmentExpression& expr) {
