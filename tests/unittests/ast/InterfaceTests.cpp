@@ -4,6 +4,7 @@
 #include "Test.h"
 
 #include "slang/ast/ASTVisitor.h"
+#include "slang/ast/EvalContext.h"
 #include "slang/ast/expressions/MiscExpressions.h"
 #include "slang/ast/symbols/BlockSymbols.h"
 #include "slang/ast/symbols/CompilationUnitSymbols.h"
@@ -513,6 +514,94 @@ endmodule
 
     auto& j = compilation.getRoot().lookupName<ParameterSymbol>("top.n1.j");
     CHECK(j.getValue().integer() == 3);
+}
+
+TEST_CASE("Modport import prototype default arguments") {
+    auto tree = SyntaxTree::fromText(R"(
+interface I #(parameter int W = 100);
+    function int scale(int v, int by = 2);
+        return v * by;
+    endfunction
+    function int offset(int v, int by);
+        return v + by;
+    endfunction
+    modport m(import function int scale(int v, int by = 5),
+              import function int offset(int v, int by = W + 1));
+    modport n(import scale);
+endinterface
+
+module user(I.m p);
+    localparam int a = p.scale(3);
+    localparam int b = p.scale(.v(3));
+    localparam int c = p.scale(3, 4);
+    localparam int d = p.offset(3);
+endmodule
+
+module arr_user(I.m ps[2]);
+    localparam int e = ps[1].scale(3);
+endmodule
+
+module name_user(I.n p);
+    localparam int f = p.scale(3);
+endmodule
+
+module top;
+    I #(.W(1000)) i();
+    I j[2]();
+    user u(i);
+    arr_user au(j);
+    name_user nu(i);
+    virtual I #(.W(1000)).m v = i;
+    int x, y, z;
+    initial begin
+        x = i.scale(3);
+        y = i.m.scale(3);
+        z = v.scale(3);
+    end
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+    NO_COMPILATION_ERRORS;
+
+    auto& root = compilation.getRoot();
+    auto getParam = [&](std::string_view name) {
+        return root.lookupName<ParameterSymbol>(name).getValue().integer();
+    };
+
+    CHECK(getParam("top.u.a") == 15);
+    CHECK(getParam("top.u.b") == 15);
+    CHECK(getParam("top.u.c") == 12);
+    CHECK(getParam("top.u.d") == 1004);
+    CHECK(getParam("top.au.e") == 15);
+    CHECK(getParam("top.nu.f") == 6);
+
+    // Calls in top: through the instance, the modport, and a virtual interface.
+    // Each one calls the interface's function itself, which for the virtual
+    // interface is the one in the interface body of its type.
+    auto& scale = root.lookupName<SubroutineSymbol>("top.i.scale");
+    SmallVector<const CallExpression*> calls;
+    auto& block =
+        *root.lookupName<InstanceSymbol>("top").body.membersOfType<ProceduralBlockSymbol>().begin();
+    block.visit(makeVisitor([&](auto&, const CallExpression& call) {
+        if (!call.isSystemCall())
+            calls.push_back(&call);
+    }));
+
+    REQUIRE(calls.size() == 3);
+    for (auto call : calls) {
+        auto sub = std::get<0>(call->subroutine);
+        CHECK(sub->getParentScope()->find("scale") == sub);
+        REQUIRE(call->arguments().size() == 2);
+    }
+    CHECK(std::get<0>(calls[0]->subroutine) == &scale);
+    CHECK(std::get<0>(calls[1]->subroutine) == &scale);
+
+    EvalContext ctx(ASTContext(compilation.getRoot(), LookupLocation::max));
+    CHECK(calls[0]->arguments()[1]->eval(ctx).integer() == 2);
+    CHECK(calls[1]->arguments()[1]->eval(ctx).integer() == 5);
+    CHECK(calls[2]->arguments()[1]->eval(ctx).integer() == 5);
 }
 
 TEST_CASE("Uninstantiated virtual interface param regress GH #679") {
