@@ -538,6 +538,7 @@ error IfNoneUnconditionalPath "module path cannot have both an ifnone condition 
 error UnknownSystemTimingCheck "unknown system timing check '{}'"
 error TimingCheckEventNotAllowed "timing check event expression not allowed for this argument"
 error InvalidTimingCheckNotifierArg "invalid timing check argument; expecting a notifier variable name"
+error WidthNotifierWithoutThreshold "$width with a notifier argument must also have a threshold argument"
 error NotifierType "timing check notifier '{}' must be an integral variable, not {}"
 error NotifierNotLocal "timing check notifier '{}' must be declared in the module containing the timing check"
 error InvalidTimingCheckDelayedArg "invalid timing check argument; expecting a delayed signal name, not a concatenation"

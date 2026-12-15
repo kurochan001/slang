@@ -1009,6 +1009,13 @@ void SystemTimingCheckSymbol::resolve() const {
         return;
     }
 
+    // The threshold of $width can only be left out if the notifier is too [31.4.4].
+    if (def->kind == SystemTimingCheckKind::Width && actualArgs.size() == 4 &&
+        actualArgs[2]->kind == SyntaxKind::EmptyTimingCheckArg &&
+        actualArgs[3]->kind != SyntaxKind::EmptyTimingCheckArg) {
+        context.addDiag(diag::WidthNotifierWithoutThreshold, actualArgs[3]->sourceRange());
+    }
+
     SmallVector<Arg> argBuf;
     for (size_t i = 0; i < actualArgs.size(); i++) {
         auto& formal = formalArgs[i];

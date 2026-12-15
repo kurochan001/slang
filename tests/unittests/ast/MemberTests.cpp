@@ -2417,6 +2417,32 @@ endmodule
     CHECK(diags[12].code == diag::NoChangeEdgeRequired);
 }
 
+TEST_CASE("$width notifier requires a threshold") {
+    auto tree = SyntaxTree::fromText(R"(
+module m(input clr);
+    reg notif;
+    specify
+        specparam lim = 2, thresh = 1;
+        $width(negedge clr, lim);
+        $width(negedge clr, lim, thresh);
+        $width(negedge clr, lim, thresh, );
+        $width(negedge clr, lim, , );
+        $width(negedge clr, lim, thresh, notif);
+        $width(negedge clr, lim, 0, notif);
+        $width(negedge clr, lim, , notif);
+    endspecify
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() == 1);
+    CHECK(diags[0].code == diag::WidthNotifierWithoutThreshold);
+    CHECK(compilation.getSourceManager()->getLineNumber(diags[0].location) == 12);
+}
+
 TEST_CASE("System timing check invalid event terminals") {
     auto tree = SyntaxTree::fromText(R"(
 module m(input a);
