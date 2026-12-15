@@ -301,10 +301,14 @@ TEST_CASE("More complex sequence arg expansion") {
 module m;
     sequence s1;
         logic foo;
-        s2(s2(foo));
+        s2(s3(foo));
     endsequence
 
     sequence s2(a);
+        a;
+    endsequence
+
+    sequence s3(a);
         a;
     endsequence
 
@@ -682,7 +686,6 @@ module top(input logic clk, a, b, c, output logic y);
     let l(x) = x + 1;
     assign y = l(l(a));
 
-    c1: cover property (@(posedge clk) s(a, s(b, c).triggered));
     a1: assert property (@(posedge clk) p2(a, p2(b, c)));
     a2: assert property (@(posedge clk) not p1(a, p1(b, c)));
     a3: assert property (@(posedge clk) pq(a, pq(b, c)));
@@ -693,6 +696,50 @@ endmodule
     Compilation compilation;
     compilation.addSyntaxTree(tree);
     NO_COMPILATION_ERRORS;
+}
+
+TEST_CASE("Sequence cycles through actual arguments of instances") {
+    auto tree = SyntaxTree::fromText(R"(
+module top(input logic clk, a, b, c);
+    sequence s(x, y);
+        x ##1 y;
+    endsequence
+
+    sequence s7(x);
+        a ##1 x;
+    endsequence
+
+    sequence s9;
+        s7(b);
+    endsequence
+
+    sequence leaf;
+        b ##1 a;
+    endsequence
+
+    sequence s8(y);
+        y ##1 b;
+    endsequence
+
+    sequence s10;
+        s8(s7(b));
+    endsequence
+
+    a1: assert property (@(posedge clk) s7(leaf));
+    a2: assert property (@(posedge clk) s10);
+    a3: assert property (@(posedge clk) s8(s7(leaf)));
+    a4: assert property (@(posedge clk) s7(s9));
+    c1: cover property (@(posedge clk) s(a, s(b, c).triggered));
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() == 2);
+    CHECK(diags[0].code == diag::RecursiveSequence);
+    CHECK(diags[1].code == diag::RecursiveSequence);
 }
 
 TEST_CASE("Recursive property after a multi-cycle antecedent") {

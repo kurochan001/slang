@@ -1000,6 +1000,38 @@ static const AssertionExpr& bindAssertionBody(
     }
 }
 
+// Whether instantiating the named sequence here closes a cycle of the graph that
+// decides cyclic dependencies among named sequences [16.8]. A sequence depends on
+// those it instantiates in its declaration, and on those instantiated within an
+// actual argument of one of its instances, so while an actual argument is expanded
+// the walk continues both through the instance whose formal refers to it and
+// through the place where the argument was written.
+static bool closesSequenceCycle(const AssertionInstanceDetails* start, const Symbol& symbol) {
+    SmallVector<const AssertionInstanceDetails*> pending;
+    SmallVector<const AssertionInstanceDetails*> visited;
+    pending.push_back(start);
+    while (!pending.empty()) {
+        auto inst = pending.back();
+        pending.pop_back();
+        if (!inst || std::ranges::find(visited, inst) != visited.end())
+            continue;
+
+        visited.push_back(inst);
+        if (inst->symbol == &symbol)
+            return true;
+
+        if (inst->argExpansionLoc) {
+            pending.push_back(inst->argDetails);
+            if (inst->prevContext)
+                pending.push_back(inst->prevContext->assertionInstance);
+        }
+        else if (inst->prevContext) {
+            pending.push_back(inst->prevContext->assertionInstance);
+        }
+    }
+    return false;
+}
+
 Expression& AssertionInstanceExpression::fromLookup(const Symbol& symbol,
                                                     const InvocationExpressionSyntax* syntax,
                                                     SourceRange range,
@@ -1053,6 +1085,12 @@ Expression& AssertionInstanceExpression::fromLookup(const Symbol& symbol,
 
     // Check for recursive instantiation. This is illegal for sequences, and allowed in
     // some forms for properties.
+    if (symbol.kind == SymbolKind::Sequence &&
+        closesSequenceCycle(context.assertionInstance, symbol)) {
+        context.addDiag(diag::RecursiveSequence, range) << symbol.name;
+        return badExpr(comp, nullptr);
+    }
+
     auto currInst = context.assertionInstance;
     while (currInst) {
         if (currInst->symbol == &symbol) {
