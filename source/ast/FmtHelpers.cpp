@@ -340,11 +340,7 @@ bool FmtHelpers::checkScanfArgs(const ASTContext& context, const Args& args) {
             context.addDiag(diag::FormatMismatchedType, arg->sourceRange) << type << spec << range;
     }
 
-    if (argIt != args.end()) {
-        // Excess arguments are ignored [21.3.4.3].
-        context.addDiag(diag::FormatTooManyArgs, (*argIt)->sourceRange);
-    }
-
+    // Excess arguments are ignored [21.3.4.3], so they are not diagnosed.
     return true;
 }
 
