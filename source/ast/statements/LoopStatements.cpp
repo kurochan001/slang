@@ -445,8 +445,9 @@ Statement& ForeachLoopStatement::fromSyntax(Compilation& compilation,
 }
 
 ER ForeachLoopStatement::evalImpl(EvalContext& context) const {
-    // If there are no loop dimensions, this does nothing.
-    if (loopDims.empty())
+    // If no dimension has a loop variable nothing is iterated and the body
+    // never runs, the same as when there are no loop dimensions at all.
+    if (std::ranges::none_of(loopDims, [](const LoopDim& dim) { return dim.loopVar != nullptr; }))
         return ER::Success;
 
     ConstantValue cv = arrayRef.eval(context);

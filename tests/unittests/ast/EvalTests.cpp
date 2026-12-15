@@ -1985,6 +1985,20 @@ function automatic int foo();
         result += 100;
     end
 
+    // No loop variable at all means no iteration, however
+    // many of the commas are written.
+    foreach (arr[]) begin
+        result += 10000;
+    end
+
+    foreach (arr[,]) begin
+        result += 10000;
+    end
+
+    foreach (arr[,,]) begin
+        result += 10000;
+    end
+
     q.push_back('{1, 2});
     q.push_back('{3, 4});
     q.push_back('{5, 6});
