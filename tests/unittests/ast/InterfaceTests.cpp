@@ -1936,3 +1936,88 @@ endmodule
     CHECK(diags[6].code == diag::ModportDefaultArgNeedsPrototype);
     CHECK(diags[7].code == diag::ModportDefaultArgNeedsPrototype);
 }
+
+TEST_CASE("Calls through modport ports named hierarchically") {
+    auto tree = SyntaxTree::fromText(R"(
+interface bus;
+    function int sum(input int a, input int b = 3); return a * 10 + b; endfunction
+    modport byname (import sum);
+    modport full (import function int sum(input int a, input int b = 5));
+    modport anon (import function int sum(input int, input int));
+endinterface
+
+interface outer(bus.full p);
+endinterface
+
+module user(bus.byname n, bus.full f, bus.anon a, bus.full fs [2]);
+endmodule
+
+module wrap(outer op);
+    int x;
+    initial x = op.p.sum(4);
+endmodule
+
+module top;
+    bus b();
+    bus c [2] ();
+    user u(b, b, b, c);
+    if (1) begin : g
+        user u(b, b, b, c);
+    end
+    user arr [1:0] (b, b, b, c);
+    outer o(b);
+    wrap w(o);
+    int x [6];
+    initial begin
+        x[0] = u.f.sum(4);
+        x[1] = top.u.f.sum(4);
+        x[2] = g.u.f.sum(4);
+        x[3] = arr[1].f.sum(4);
+        x[4] = u.fs[1].sum(4);
+        x[5] = o.p.sum(4);
+    end
+    initial begin
+        x[0] = u.n.sum(4, 1);
+        x[0] = u.n.sum(4);
+        x[0] = g.u.n.sum(4, );
+        x[0] = arr[0].n.sum(.a(4), .b(1));
+        x[0] = u.a.sum(.a(4), .b(1));
+    end
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() == 4);
+    CHECK(diags[0].code == diag::ModportDefaultArgNeedsPrototype);
+    CHECK(diags[1].code == diag::ModportDefaultArgNeedsPrototype);
+    CHECK(diags[2].code == diag::ModportNamedArgsNeedPrototype);
+    CHECK(diags[3].code == diag::ModportNamedArgsNeedPrototype);
+
+    // Each call through the full prototype binds its default, and calls the
+    // interface's function itself.
+    auto& root = compilation.getRoot();
+    SmallVector<const CallExpression*> calls;
+    auto collect = [&](std::string_view instance) {
+        auto& block = *root.lookupName<InstanceSymbol>(instance)
+                           .body.membersOfType<ProceduralBlockSymbol>()
+                           .begin();
+        block.visit(makeVisitor([&](auto&, const CallExpression& call) {
+            if (!call.isSystemCall())
+                calls.push_back(&call);
+        }));
+    };
+    collect("top");
+    collect("top.w");
+
+    REQUIRE(calls.size() == 7);
+    EvalContext ctx(ASTContext(root, LookupLocation::max));
+    for (auto call : calls) {
+        auto sub = std::get<0>(call->subroutine);
+        CHECK(sub->getParentScope()->find("sum") == sub);
+        REQUIRE(call->arguments().size() == 2);
+        CHECK(call->arguments()[1]->eval(ctx).integer() == 5);
+    }
+}
