@@ -149,6 +149,17 @@ const AssertionExpr& AssertionExpr::bind(const SequenceExprSyntax& syntax,
     return *result;
 }
 
+// The operand of a cover sequence statement is a sequence, not a property, so the
+// restrictions on sequences used as properties don't apply to it [16.12.22, 16.14.3].
+static bool isCoverSequenceOperand(const SyntaxNode& syntax) {
+    auto parent = syntax.parent;
+    if (!parent || parent->kind != SyntaxKind::PropertySpec)
+        return false;
+
+    parent = parent->parent;
+    return parent && parent->kind == SyntaxKind::CoverSequenceStatement;
+}
+
 static void enforceNondegeneracy(const AssertionExpr& expr, const ASTContext& context,
                                  AssertionExpr::NondegeneracyRequirement nondegRequirement,
                                  const SyntaxNode& syntax) {
@@ -164,11 +175,18 @@ static void enforceNondegeneracy(const AssertionExpr& expr, const ASTContext& co
             range = syntax.sourceRange();
 
         if (seqNondegen.isAlwaysFalse) {
+            // A boolean that is always false is still matched by the letter that
+            // satisfies every boolean [F.5], so the sequence is not degenerate.
             auto& diag = context.addDiag(diag::SeqNoMatch, syntax.sourceRange());
             diag.addNote(diag::NoteAlwaysFalse, range);
         }
-        else {
+        else if (isCoverSequenceOperand(syntax)) {
             context.addDiag(diag::SeqNoMatch, range);
+        }
+        else {
+            // A sequence used as a property, or as the antecedent of an overlapping
+            // or nonoverlapping implication, must admit at least one match [16.12.22].
+            context.addDiag(diag::SeqMustMatch, range);
         }
     }
     else if (nondegRequirement == NR::OverlapOp) {
@@ -684,10 +702,9 @@ AssertionExpr::NondegeneracyCheckResult SimpleAssertionExpr::checkNondegeneracyI
     NondegeneracyCheckResult result;
     if (isNullExpr) {
         result.status |= NondegeneracyStatus::AdmitsNoMatch;
-        if (syntax) {
+        result.isAlwaysFalse = true;
+        if (syntax)
             result.noMatchRange = syntax->sourceRange();
-            result.isAlwaysFalse = true;
-        }
     }
 
     if (repetition)
@@ -1367,9 +1384,11 @@ AssertionExpr::NondegeneracyCheckResult BinaryAssertionExpr::checkNondegeneracyI
                 res.status |= NondegeneracyStatus::AdmitsEmpty;
 
             // In case of `or` full sequence is no match if and only if both parts are no match.
+            // It could match were its always false booleans true if either part could.
             if (leftAdmitsNoMatch && rightAdmitsNoMatch) {
                 res.status |= NondegeneracyStatus::AdmitsNoMatch;
                 joinNoMatchReasons();
+                res.isAlwaysFalse = leftNondegen.isAlwaysFalse || rightNondegen.isAlwaysFalse;
             }
             break;
         }

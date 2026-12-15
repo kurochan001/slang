@@ -2399,8 +2399,8 @@ module m(input a, b, c, d, int e, data, data1, data2, logic clk);
 
     assert property (@(posedge clk) s1);
     assert property (@(posedge clk) s2);
-    assert property (@(posedge clk) s3);
-    assert property (@(posedge clk) s5);
+    cover sequence (@(posedge clk) s3);
+    cover sequence (@(posedge clk) s5);
 endmodule
 )";
 
