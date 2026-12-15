@@ -507,6 +507,39 @@ TEST_CASE("String literal (bad hex escape)") {
     CHECK(diagnostics.back().code == diag::InvalidHexEscapeCode);
 }
 
+TEST_CASE("String literal (x or z digit after a numeric escape)") {
+    auto check = [](std::string_view text, std::string_view value, bool error) {
+        diagnostics.clear();
+        Token token = lexToken(text);
+
+        CHECK(token.kind == TokenKind::StringLiteral);
+        CHECK(token.valueText() == value);
+        if (error) {
+            REQUIRE(diagnostics.size() == 1);
+            CHECK(diagnostics[0].code == diag::EscapeCodeLogicDigit);
+        }
+        else {
+            CHECK_DIAGNOSTICS_EMPTY;
+        }
+    };
+
+    check("\"\\x4z\"", "\x04z", true);
+    check("\"\\x4X\"", "\x04X", true);
+    check("\"\\x4?\"", "\x04?", true);
+    check("\"\\1z\"", "\1z", true);
+    check("\"\\12x\"", "\12x", true);
+    check("\"\\0?\"", std::string_view("\0?", 2), true);
+
+    // A full-length escape can be followed by anything.
+    check("\"\\x41z\"", "Az", false);
+    check("\"\\101x\"", "Ax", false);
+    check("\"\\x4g\"", "\x04g", false);
+    check("\"\\18\"",
+          "\1"
+          "8",
+          false);
+}
+
 TEST_CASE("String literal (unknown escape)") {
     auto& text = "\"literal\\i\"";
     Token token = lexToken(text);
