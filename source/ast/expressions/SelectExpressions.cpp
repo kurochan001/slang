@@ -1441,7 +1441,11 @@ Expression& MemberAccessExpression::fromSyntax(
     const ArrayOrRandomizeMethodExpressionSyntax* withClause, const ASTContext& context) {
 
     auto name = syntax.name.valueText();
-    Expression& lhs = selfDetermined(compilation, *syntax.left, context);
+    // An intermediate clocking block in get().cb.sig is a scope, not a value.
+    // Only allow it when another member select follows.
+    const bool nested = syntax.left->kind == SyntaxKind::MemberAccessExpression;
+    auto flags = nested ? ASTFlags::AllowClockingBlock : ASTFlags::None;
+    Expression& lhs = selfDetermined(compilation, *syntax.left, context, flags);
     if (lhs.bad() || name.empty())
         return badExpr(compilation, &lhs);
 
@@ -1463,6 +1467,25 @@ Expression& MemberAccessExpression::fromSyntax(
             return badExpr(compilation, &lhs);
 
         return bindLookupResult(compilation, result, invocation, withClause, context, &lhs);
+    }
+
+    // Resolve both selectors through the original handle so modport restrictions
+    // apply and the resulting clock variable retains its virtual interface base.
+    if (auto access = lhs.as_if<MemberAccessExpression>();
+        nested && access && access->member.kind == SymbolKind::ClockingBlock &&
+        access->value().type->isVirtualInterface()) {
+        auto& block = syntax.left->as<MemberAccessExpressionSyntax>();
+        LookupResult::MemberSelector cb{block.name.valueText(), block.dot.location(),
+                                        block.name.range()};
+        LookupResult::Selector selectors[] = {cb, selector};
+        auto& handle = access->value();
+        LookupResult result;
+        Lookup::selectChild(*handle.type, handle.sourceRange, selectors, context, result);
+        result.reportDiags(context);
+        if (!result.found)
+            return badExpr(compilation, &lhs);
+
+        return bindLookupResult(compilation, result, invocation, withClause, context, &handle);
     }
 
     auto& result = fromSelector(compilation, lhs, selector, invocation, withClause, context,
