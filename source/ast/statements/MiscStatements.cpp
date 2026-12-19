@@ -666,6 +666,22 @@ void EventTriggerStatement::serializeTo(ASTSerializer& serializer) const {
         serializer.write("timing", *timing);
 }
 
+// An element of a fixed-size unpacked array and a member of an unpacked structure or
+// union are variables of their own [6.5], so selecting one is neither a bit-select nor
+// a part-select [10.6.1, 10.6.2]. Elements of dynamically sized arrays and non-static
+// class properties can't be written by a procedural continuous assignment at all [6.21].
+static bool hasVariablesOfItsOwn(const Expression& value) {
+    auto& type = value.type->getCanonicalType();
+    if (type.kind != SymbolKind::FixedSizeUnpackedArrayType && !type.isUnpackedStruct() &&
+        !type.isUnpackedUnion()) {
+        return false;
+    }
+
+    auto sym = value.getSymbolReference();
+    return !sym || sym->kind != SymbolKind::ClassProperty ||
+           sym->as<ClassPropertySymbol>().lifetime == VariableLifetime::Static;
+}
+
 static bool isValidAssignLVal(const Expression& expr) {
     switch (expr.kind) {
         case ExpressionKind::NamedValue:
@@ -680,16 +696,24 @@ static bool isValidAssignLVal(const Expression& expr) {
                     return false;
             }
             return true;
+        case ExpressionKind::MemberAccess: {
+            auto& value = expr.as<MemberAccessExpression>().value();
+            return hasVariablesOfItsOwn(value) && isValidAssignLVal(value);
+        }
+        case ExpressionKind::ElementSelect: {
+            auto& value = expr.as<ElementSelectExpression>().value();
+            return hasVariablesOfItsOwn(value) && isValidAssignLVal(value);
+        }
         default:
             return false;
     }
 }
 
-// [10.6.2] disallows a select of a variable or of a net with a user-defined nettype
-// as a force / release target; a whole net of a user-defined nettype is fine [6.6.7].
-// Selects of such nets are already reported as partial drivers when the target is
-// checked as an lvalue, so only variable selects are diagnosed here. That doesn't
-// leave the statement unusable, so the statement is kept.
+// [10.6.2] disallows a bit-select or part-select of a variable or of a net with a
+// user-defined nettype as a force / release target; a whole net of a user-defined
+// nettype is fine [6.6.7]. Selects of such nets are already reported as partial
+// drivers when the target is checked as an lvalue, so only variable selects are
+// diagnosed here. That doesn't leave the statement unusable, so the statement is kept.
 static bool isValidForceLVal(const Expression& expr, const ASTContext& context,
                              const Expression* select) {
     switch (expr.kind) {
@@ -700,12 +724,18 @@ static bool isValidForceLVal(const Expression& expr, const ASTContext& context,
                     context.addDiag(diag::BadProceduralForce, select->sourceRange);
             }
             return true;
-        case ExpressionKind::MemberAccess:
-            return isValidForceLVal(expr.as<MemberAccessExpression>().value(), context,
-                                    select ? select : &expr);
-        case ExpressionKind::ElementSelect:
-            return isValidForceLVal(expr.as<ElementSelectExpression>().value(), context,
-                                    select ? select : &expr);
+        case ExpressionKind::MemberAccess: {
+            auto& value = expr.as<MemberAccessExpression>().value();
+            if (!select && !hasVariablesOfItsOwn(value))
+                select = &expr;
+            return isValidForceLVal(value, context, select);
+        }
+        case ExpressionKind::ElementSelect: {
+            auto& value = expr.as<ElementSelectExpression>().value();
+            if (!select && !hasVariablesOfItsOwn(value))
+                select = &expr;
+            return isValidForceLVal(value, context, select);
+        }
         case ExpressionKind::RangeSelect:
             return isValidForceLVal(expr.as<RangeSelectExpression>().value(), context,
                                     select ? select : &expr);

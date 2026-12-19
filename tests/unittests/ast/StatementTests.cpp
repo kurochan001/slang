@@ -1366,7 +1366,7 @@ TEST_CASE("Procedural assign / deassign errors") {
     auto tree = SyntaxTree::fromText(R"(
 module m;
     int i;
-    logic l[3];
+    logic [1:0] l[3];
     wire [2:0] w;
 
     wire struct packed { logic a; logic b; } st;
@@ -1376,8 +1376,8 @@ module m;
 
     initial begin
         automatic int q;
-        assign l[0] = 1;
-        deassign {i, l[0]};
+        assign l[0][1] = 1;
+        deassign {i, l[0][1]};
         force {w[1], i[1]} = 1;
         release i[1];
         force {w[1], x[0]} = 1;
@@ -1431,6 +1431,113 @@ endmodule
     REQUIRE(diags.size() == 2);
     CHECK(diags[0].code == diag::BadProceduralForce);
     CHECK(diags[1].code == diag::BadProceduralForce);
+}
+
+TEST_CASE("Force of unpacked elements and members") {
+    auto tree = SyntaxTree::fromText(R"(
+typedef struct { int x; logic [7:0] y; struct packed { logic a; logic b; } p; } s_t;
+typedef union { int i; logic [7:0] b; } u_t;
+
+module child;
+    logic [7:0] mem [2];
+endmodule
+
+module m;
+    s_t s;
+    s_t arr [2][1:0];
+    u_t u;
+    logic [7:0] mem [4];
+    real r [2];
+    child c();
+
+    initial begin
+        force s.x = 5;
+        force s.p = 2'b10;
+        force u.i = 1;
+        force mem[1] = 8'h77;
+        force r[0] = 1.5;
+        force arr[1][0].y = 8'h11;
+        force {s.y, mem[2]} = 16'h1234;
+        force c.mem[1] = 8'h22;
+        release s.x;
+        release {s.y, mem[2]};
+        release c.mem[1];
+
+        assign s.y = 8'h01;
+        assign mem[0] = 8'h02;
+        assign arr[0][1].x = 3;
+        assign {mem[3], s.p} = 10'h3ff;
+        deassign s.y;
+        deassign {mem[3], s.p};
+    end
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+    NO_COMPILATION_ERRORS;
+}
+
+TEST_CASE("Force of bits under unpacked elements and of dynamic elements") {
+    auto tree = SyntaxTree::fromText(R"(
+class C;
+    int x;
+    int a [2];
+    static int b [2];
+    function void f;
+        force a[1] = 1;
+        force b[1] = 1;
+    endfunction
+endclass
+
+module m;
+    struct { struct packed { logic a; logic b; } p; logic [7:0] y; } s;
+    logic [7:0] mem [4];
+    int dyn [];
+    int que [$];
+    int assoc [int];
+    wire [7:0] nets [2];
+    C c = new;
+
+    initial begin
+        force mem[1][0] = 1'b1;
+        force mem[1][3:0] = 4'h1;
+        force mem[0:1] = '{0, 1};
+        force s.p.a = 1'b1;
+        force s.y[2] = 1'b1;
+        force dyn[0] = 1;
+        force que[0] = 1;
+        force assoc[0] = 1;
+        force c.x = 1;
+        force c.a[1] = 1;
+        release mem[1][0];
+
+        assign mem[1][0] = 1'b1;
+        assign s.p.a = 1'b1;
+        assign nets[0] = 8'h01;
+        deassign {mem[0], s.y[2]};
+    end
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() == 21);
+
+    size_t dynamic = 0;
+    size_t assigns = 0;
+    for (auto& diag : diags) {
+        if (diag.code == diag::DynamicNotProcedural)
+            dynamic++;
+        else if (diag.code == diag::BadProceduralAssign)
+            assigns++;
+        else
+            CHECK(diag.code == diag::BadProceduralForce);
+    }
+    CHECK(dynamic == 5);
+    CHECK(assigns == 4);
 }
 
 TEST_CASE("Unexpected port decls") {

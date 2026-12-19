@@ -31,18 +31,35 @@ void DriverTracker::add(AnalysisContext& context, DriverAlloc& driverAlloc,
 
 void DriverTracker::addForceTarget(const Expression& expr) {
     // The target of a force or release is a variable, a net, a constant select
-    // of a net, or a concatenation of these [10.6.2]. Only whole variables are
-    // recorded; selects of variables are reported where the statement is bound.
+    // of a net, or a concatenation of these [10.6.2]. An element of an unpacked
+    // array and a member of an unpacked structure are variables of their own [6.5].
+    // Bit-selects and part-selects of variables are not recorded; they are reported
+    // where the statement is bound.
     if (expr.kind == ExpressionKind::Concatenation) {
         for (auto operand : expr.as<ConcatenationExpression>().operands())
             addForceTarget(*operand);
         return;
     }
 
-    if (!ValueExpressionBase::isKind(expr.kind))
+    auto root = &expr;
+    while (true) {
+        if (root->kind == ExpressionKind::ElementSelect)
+            root = &root->as<ElementSelectExpression>().value();
+        else if (root->kind == ExpressionKind::MemberAccess)
+            root = &root->as<MemberAccessExpression>().value();
+        else
+            break;
+
+        if (!root->type->isUnpackedArray() && !root->type->isUnpackedStruct() &&
+            !root->type->isUnpackedUnion()) {
+            return;
+        }
+    }
+
+    if (!ValueExpressionBase::isKind(root->kind))
         return;
 
-    auto& symbol = expr.as<ValueExpressionBase>().symbol;
+    auto& symbol = root->as<ValueExpressionBase>().symbol;
     if (symbol.kind == SymbolKind::Variable) {
         forceTargets.try_emplace_or_visit(&symbol, std::vector<const Expression*>{&expr},
                                           [&expr](auto& item) { item.second.push_back(&expr); });
@@ -937,13 +954,23 @@ void DriverTracker::reportForcedMixedVars(AnalysisContext& context,
     // A force or release shall not be applied to a variable that is assigned
     // by a mixture of continuous and procedural assignments, even to different
     // bits of it [10.6.2]. An initializer counts as a procedural assignment, and
-    // a force itself is neither [6.5].
+    // a force itself is neither [6.5]. For an element or a member only the
+    // assignments that reach it count.
     for (auto [symbol, expr] : targets) {
+        EvalContext evalContext(*symbol);
+        const ValuePath target(*expr, evalContext);
+
         const ValueDriver* continuous = nullptr;
         const ValueDriver* procedural = nullptr;
         for (auto driver : getDrivers(*symbol)) {
             if (driver->isClockVar())
                 continue;
+
+            auto bounds = driver->getBounds();
+            if (target.lsp && (bounds.first > target.lspBounds.second ||
+                               bounds.second < target.lspBounds.first)) {
+                continue;
+            }
 
             auto& slot = driver->kind == DriverKind::Continuous ? continuous : procedural;
             if (!slot || sortKey(driver->getSourceRange()) < sortKey(slot->getSourceRange()))

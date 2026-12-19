@@ -1301,6 +1301,53 @@ endmodule
     CHECK(sm.getLineNumber(diags[3].location) == 33);
 }
 
+TEST_CASE("Force and release of elements and members with mixed assignments") {
+    auto& code = R"(
+module m;
+  typedef struct { logic [1:0] x; logic [1:0] y; } s_t;
+  logic a;
+  logic [1:0] mem [3];
+  s_t s;
+  s_t arr [2];
+
+  assign mem[0] = 2'b01;
+  initial mem[1] = 2'b10;
+  assign mem[2][0] = a;
+  initial mem[2][1] = 1'b0;
+
+  assign s.x = 2'b01;
+  initial s.y = 2'b10;
+
+  assign arr[1].x[0] = a;
+  initial arr[1].x[1] = 1'b0;
+  initial arr[0].x = 2'b11;
+
+  initial begin
+    force mem[0] = 2'b11;
+    force mem[1] = 2'b11;
+    force {s.x, s.y} = 4'hf;
+    force arr[0].x = 2'b00;
+    force arr[1].y = 2'b00;
+    force mem[2] = 2'b11;
+    #1 release {s.x, s.y};
+    release arr[1].x;
+  end
+endmodule
+)";
+
+    Compilation compilation;
+    AnalysisManager analysisManager;
+
+    auto diags = analyze(code, compilation, analysisManager);
+    REQUIRE(diags.size() == 2);
+    CHECK(diags[0].code == diag::ForceMixedVarAssigns);
+    CHECK(diags[1].code == diag::ForceMixedVarAssigns);
+
+    auto& sm = *compilation.getSourceManager();
+    CHECK(sm.getLineNumber(diags[0].location) == 27);
+    CHECK(sm.getLineNumber(diags[1].location) == 29);
+}
+
 TEST_CASE("Multi assign from various syscalls") {
     auto& code = R"(
 module m;
