@@ -4457,6 +4457,7 @@ TEST_CASE("Constant queues take the bound of their own type") {
 module top;
     typedef int b_t[$:1];
     typedef int u_t[$];
+    typedef int w_t[$:2];
     typedef b_t bn_t[2];
     typedef u_t un_t[2];
     typedef b_t bq_t[$:1];
@@ -4476,6 +4477,10 @@ module top;
     localparam u_t C8 = {b_t'(P), 9};
     localparam b_t C9 = 1 ? P : B;
     localparam b_t C10 = 0 ? B : P;
+    localparam u_t C11 = u_t'(b_t'(P));
+    localparam un_t C12 = un_t'(bn_t'(R));
+    localparam b_t C13 = b_t'(w_t'(P));
+    localparam u_t C14 = u_t'(b_t'(w_t'(P)));
 
     // A bounded source doesn't give its bound to the variable.
     function automatic int grow(u_t u);
@@ -4532,6 +4537,10 @@ endmodule
     CHECK(value("C8") == "[1,2,9]");
     CHECK(value("C9") == "[1,2]");
     CHECK(value("C10") == "[1,2]");
+    CHECK(value("C11") == "[1,2]");
+    CHECK(value("C12") == "[[1,2],[4,5]]");
+    CHECK(value("C13") == "[1,2]");
+    CHECK(value("C14") == "[1,2]");
     CHECK(value("F1") == "4");
     CHECK(value("F2") == "3");
     CHECK(value("F3") == "3");

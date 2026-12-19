@@ -518,11 +518,16 @@ Expression& ConversionExpression::fromSyntax(Compilation& comp, const CastExpres
                                                 /* signednessFromRt */ true);
         }
 
+        auto original = operand;
         contextDetermined(context, operand, nullptr, *propagatedType, syntax.apostrophe.range(),
                           ConversionKind::Explicit);
 
+        // Reuse the conversion that was just made. An operand that is a cast itself
+        // can only take the type of this one if the two match: types that are merely
+        // equivalent, such as queues with other bounds, can hold different values.
         if (operand->kind == ExpressionKind::Conversion &&
-            !operand->as<ConversionExpression>().isImplicit()) {
+            !operand->as<ConversionExpression>().isImplicit() &&
+            (operand != original || type->isMatching(*operand->type))) {
             operand->sourceRange = syntax.sourceRange();
             operand->type = type;
             return *operand;
