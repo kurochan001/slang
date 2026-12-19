@@ -1372,6 +1372,45 @@ endmodule
     CHECK(root.lookupName<ParameterSymbol>("m.a2").getValue().integer() == 26);
 }
 
+TEST_CASE("Let declared in a class method") {
+    auto tree = SyntaxTree::fromText(R"(
+class C;
+    int k = 4;
+    static int s;
+
+    function int f();
+        let byName = k * 2;
+        let byThis(x) = this.k + x;
+        begin
+            let inner = k + byThis(1);
+            return byName + inner;
+        end
+    endfunction
+
+    static function int g();
+        let ok = s + 1;
+        let bad1 = k;
+        let bad2 = this.k;
+        return ok + bad1 + bad2;
+    endfunction
+endclass
+
+module m;
+    let outside = this;
+    int i = outside;
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() == 3);
+    CHECK(diags[0].code == diag::NonStaticClassProperty);
+    CHECK(diags[1].code == diag::InvalidThisHandle);
+    CHECK(diags[2].code == diag::InvalidThisHandle);
+}
+
 TEST_CASE("Let typed formals accept bit-stream castable actuals") {
     auto tree = SyntaxTree::fromText(R"(
 module m;

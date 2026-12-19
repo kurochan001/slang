@@ -1203,7 +1203,7 @@ const Symbol* findThisHandle(const Scope& scope, bitmask<LookupFlags> flags, Sou
         const Symbol* parent = &scope.asSymbol();
         while (parent->kind == SymbolKind::StatementBlock ||
                parent->kind == SymbolKind::RandSeqProduction ||
-               parent->kind == SymbolKind::EnumType) {
+               parent->kind == SymbolKind::EnumType || parent->kind == SymbolKind::LetDecl) {
             auto parentScope = parent->getParentScope();
             SLANG_ASSERT(parentScope);
             parent = &parentScope->asSymbol();
@@ -1807,6 +1807,7 @@ std::pair<const ClassType*, bool> Lookup::getContainingClass(const Scope& scope)
             case SymbolKind::CoverCross:
             case SymbolKind::CoverCrossBody:
             case SymbolKind::EnumType:
+            case SymbolKind::LetDecl:
                 return true;
             default:
                 return false;
