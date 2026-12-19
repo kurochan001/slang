@@ -1477,7 +1477,7 @@ Expression& AssertionInstanceExpression::bindPort(const Symbol& symbol, SourceRa
 
     // When looking up an argument reference from within another expanded
     // argument, use that original location's context.
-    if (inst->argDetails)
+    while (inst->argDetails)
         inst = inst->argDetails;
 
     // The only way to reference an assertion port should be from within

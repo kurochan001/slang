@@ -1336,6 +1336,42 @@ endmodule : m
     CHECK(diags[5].code == diag::LetHierarchical);
 }
 
+TEST_CASE("Let arguments passed through several let instances") {
+    auto tree = SyntaxTree::fromText(R"(
+package p;
+    let inc(x) = x + 1;
+    let dbl(z) = z * 2;
+    let id(y) = dbl(inc(y));
+    let outer(w) = id(dbl(inc(w)));
+endpackage
+
+module m;
+    import p::*;
+    localparam int a1 = id(5);
+    localparam int a2 = outer(5);
+
+    logic clk, a;
+    let inv(x) = !x;
+    let same(x) = x;
+    property p2(x);
+        x |-> 1;
+    endproperty
+    property p1(y);
+        @(posedge clk) p2(inv(same(y)));
+    endproperty
+    assert property (p1(a));
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+    NO_COMPILATION_ERRORS;
+
+    auto& root = compilation.getRoot();
+    CHECK(root.lookupName<ParameterSymbol>("m.a1").getValue().integer() == 12);
+    CHECK(root.lookupName<ParameterSymbol>("m.a2").getValue().integer() == 26);
+}
+
 TEST_CASE("Let typed formals accept bit-stream castable actuals") {
     auto tree = SyntaxTree::fromText(R"(
 module m;
