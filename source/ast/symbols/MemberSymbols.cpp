@@ -1806,7 +1806,8 @@ void AssertionPortSymbol::buildPorts(Scope& scope, const AssertionItemPortListSy
         // allowed in assertions too, or a type that's special to them [16.8.1] [16.12.18].
         if (port->direction ||
             ((!isEmptyType(*item->type) || lastType) &&
-             (parentKind == SymbolKind::Sequence || parentKind == SymbolKind::Property))) {
+             (parentKind == SymbolKind::Sequence || parentKind == SymbolKind::Property ||
+              parentKind == SymbolKind::LetDecl))) {
             port->declaredType.addFlags(DeclaredTypeFlags::RequireSequenceType);
         }
 

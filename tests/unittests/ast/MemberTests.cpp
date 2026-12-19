@@ -1411,6 +1411,27 @@ endmodule
     CHECK(diags[2].code == diag::InvalidThisHandle);
 }
 
+TEST_CASE("Let formal argument types") {
+    auto tree = SyntaxTree::fromText(R"(
+class C; int v; endclass
+
+module m;
+    typedef struct { int a; } s_t;
+    let ok(x, untyped y, bit b, real r, string s, s_t st, int da[], event e) = b;
+    let bad1(chandle h) = h == null;
+    let bad2(C h, g) = h == g;
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() == 3);
+    for (auto& diag : diags)
+        CHECK(diag.code == diag::AssertionExprType);
+}
+
 TEST_CASE("Let typed formals accept bit-stream castable actuals") {
     auto tree = SyntaxTree::fromText(R"(
 module m;
