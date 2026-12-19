@@ -1852,10 +1852,15 @@ ConstantValue ConditionalExpression::evalImpl(EvalContext& context) const {
         return type->getDefaultValue();
     }
 
-    if (cp.isTrue())
-        return left().eval(context);
-    else
-        return right().eval(context);
+    // The branches can have types that are equivalent but don't match, such as
+    // queues with other bounds, and the result has the type of the conditional.
+    auto& side = cp.isTrue() ? left() : right();
+    auto result = side.eval(context);
+    if (type->isUnpackedArray()) {
+        result = ConversionExpression::convert(context, *side.type, *type, side.sourceRange,
+                                               std::move(result), ConversionKind::Implicit);
+    }
+    return result;
 }
 
 void ConditionalExpression::serializeTo(ASTSerializer& serializer) const {
@@ -2320,8 +2325,14 @@ ConstantValue ConcatenationExpression::evalImpl(EvalContext& context) const {
 
                 // Check if we can take this element as-is or if we need to
                 // unwrap it into constituents.
-                if (elemType.isEquivalent(*op->type))
+                if (elemType.isEquivalent(*op->type)) {
+                    if (elemType.isUnpackedArray()) {
+                        cv = ConversionExpression::convert(context, *op->type, elemType,
+                                                           op->sourceRange, std::move(cv),
+                                                           ConversionKind::Implicit);
+                    }
                     result.emplace_back(std::move(cv));
+                }
                 else {
                     SLANG_ASSERT(cv.isContainer());
                     const Type& from = *op->type->getArrayElementType();

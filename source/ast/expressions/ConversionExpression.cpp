@@ -57,6 +57,23 @@ bool isUnionMemberType(const Type& left, const Type& right) {
     return false;
 }
 
+// Checks whether every queue inside one of two equivalent types has the same
+// bound as its counterpart in the other. Equivalent queue types can differ in
+// their bounds [6.22.2], and the bound decides which elements are kept [7.10.5].
+bool haveSameQueueBounds(const Type& left, const Type& right) {
+    const Type* lt = &left.getCanonicalType();
+    const Type* rt = &right.getCanonicalType();
+    while (lt != rt && lt->isUnpackedArray() && rt->isUnpackedArray()) {
+        if (lt->isQueue() && rt->isQueue() &&
+            lt->as<QueueType>().maxBound != rt->as<QueueType>().maxBound) {
+            return false;
+        }
+        lt = &lt->getArrayElementType()->getCanonicalType();
+        rt = &rt->getArrayElementType()->getCanonicalType();
+    }
+    return true;
+}
+
 // Checks whether two types are equivalent [6.22.2], except that integral
 // types are allowed to differ in four-statedness.
 bool isEquivalentExceptFourState(const Type& left, const Type& right) {
@@ -183,6 +200,12 @@ Expression& Expression::convertAssignment(const ASTContext& context, const Type&
         // is equivalent to every type, so also check the source type here.
         if (type.isVoid() || rt->isVoid())
             context.addDiag(diag::VoidAssignment, expr.sourceRange);
+
+        // A queue takes the bound of the type it is assigned to.
+        if (!haveSameQueueBounds(type, *rt)) {
+            return ConversionExpression::makeImplicit(context, type, ConversionKind::Implicit,
+                                                      *result, nullptr, assignmentRange);
+        }
 
         // If the types are not actually matching we might still want
         // to issue conversion warnings.
@@ -668,11 +691,11 @@ ConstantValue ConversionExpression::convert(EvalContext& context, const Type& fr
 
     if (to.isUnpackedArray() && from.isUnpackedArray()) {
         // Element types are normally equivalent, but they can differ in four-statedness
-        // when the RelaxArrayStateConversions flag is set, in which case each element
-        // needs to be converted.
+        // when the RelaxArrayStateConversions flag is set, and equivalent queues can
+        // differ in their bounds. In both cases each element needs to be converted.
         auto& fromElem = *from.getArrayElementType();
         auto& toElem = *to.getArrayElementType();
-        if (!fromElem.isEquivalent(toElem)) {
+        if (!fromElem.isEquivalent(toElem) || !haveSameQueueBounds(fromElem, toElem)) {
             auto convertElem = [&](ConstantValue& elem) {
                 elem = convert(context, fromElem, toElem, sourceRange, std::move(elem),
                                conversionKind, nullptr, operatorRange);
@@ -710,10 +733,17 @@ ConstantValue ConversionExpression::convert(EvalContext& context, const Type& fr
             return std::vector(q.begin(), q.end());
         }
 
-        if (to.isQueue() && !from.isQueue()) {
-            // Convert from vector to queue.
-            auto elems = value.elements();
-            SVQueue result(elems.begin(), elems.end());
+        if (to.isQueue()) {
+            // The bound is that of the type converted to, also when the value comes
+            // from a queue with a bound of its own [7.10.5].
+            SVQueue result;
+            if (value.isQueue()) {
+                result = std::move(*value.queue());
+            }
+            else {
+                auto elems = value.elements();
+                result.assign(elems.begin(), elems.end());
+            }
             result.maxBound = to.getCanonicalType().as<QueueType>().maxBound;
             if (result.resizeToBound())
                 addDiag(diag::QueueBoundExceeded) << to;

@@ -4450,6 +4450,95 @@ endmodule
     CHECK(top.getValue().size() == 2);
 }
 
+TEST_CASE("Constant queues take the bound of their own type") {
+    // A queue keeps the elements that its own bound allows [7.10.5], also when
+    // the value comes from a queue of an equivalent type with another bound.
+    auto tree = SyntaxTree::fromText(R"(
+module top;
+    typedef int b_t[$:1];
+    typedef int u_t[$];
+    typedef b_t bn_t[2];
+    typedef u_t un_t[2];
+    typedef b_t bq_t[$:1];
+    typedef u_t uq_t[$];
+    localparam u_t P = '{1, 2, 3};
+    localparam b_t B = '{1, 2};
+    localparam un_t R = '{'{1, 2, 3}, '{4, 5, 6}};
+    localparam uq_t Q = '{'{1, 2, 3}, '{4}, '{5}};
+
+    localparam int C1 = $size(b_t'(P));
+    localparam u_t C2 = b_t'(P);
+    localparam b_t C3 = P;
+    localparam un_t C4 = bn_t'(R);
+    localparam bn_t C5 = R;
+    localparam uq_t C6 = bq_t'(Q);
+    localparam bq_t C7 = {P};
+    localparam u_t C8 = {b_t'(P), 9};
+    localparam b_t C9 = 1 ? P : B;
+    localparam b_t C10 = 0 ? B : P;
+
+    // A bounded source doesn't give its bound to the variable.
+    function automatic int grow(u_t u);
+        u.push_back(8);
+        u.push_back(9);
+        return u.size();
+    endfunction
+    function automatic int assigned();
+        u_t u;
+        b_t b = P;
+        u = b;
+        u.push_back(8);
+        return u.size();
+    endfunction
+    function automatic int initialized();
+        u_t u = b_t'(P);
+        u.push_back(8);
+        return u.size();
+    endfunction
+    function automatic int chosen();
+        u_t u = 1 ? b_t'(P) : P;
+        u.push_back(8);
+        return u.size();
+    endfunction
+    function automatic b_t returned();
+        return P;
+    endfunction
+    localparam int F1 = grow(B);
+    localparam int F2 = assigned();
+    localparam int F3 = initialized();
+    localparam int F4 = chosen();
+    localparam int F5 = $size(returned());
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    for (auto& d : compilation.getAllDiagnostics())
+        CHECK(d.code == diag::QueueBoundExceeded);
+
+    auto value = [&](std::string_view name) {
+        auto& param = compilation.getRoot().lookupName<ParameterSymbol>("top."s +
+                                                                        std::string(name));
+        return param.getValue().toString();
+    };
+    CHECK(value("C1") == "2");
+    CHECK(value("C2") == "[1,2]");
+    CHECK(value("C3") == "[1,2]");
+    CHECK(value("C4") == "[[1,2],[4,5]]");
+    CHECK(value("C5") == "[[1,2],[4,5]]");
+    CHECK(value("C6") == "[[1,2],[4]]");
+    CHECK(value("C7") == "[[1,2]]");
+    CHECK(value("C8") == "[1,2,9]");
+    CHECK(value("C9") == "[1,2]");
+    CHECK(value("C10") == "[1,2]");
+    CHECK(value("F1") == "4");
+    CHECK(value("F2") == "3");
+    CHECK(value("F3") == "3");
+    CHECK(value("F4") == "3");
+    CHECK(value("F5") == "2");
+}
+
 TEST_CASE("Constant function default arguments referencing earlier formals") {
     // Default argument expressions are bound in the scope of the subroutine,
     // so names of earlier formals refer to those formals, even in constant
