@@ -373,6 +373,8 @@ ConstantValue OpInfo::eval(BinaryOperator op, const ConstantValue& cvl, const Co
             OP(Inequality, SVInt(false));
             OP(CaseEquality, SVInt(true));
             OP(CaseInequality, SVInt(false));
+            OP(WildcardEquality, SVInt(true));
+            OP(WildcardInequality, SVInt(false));
             default:
                 SLANG_UNREACHABLE;
         }

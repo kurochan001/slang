@@ -5738,16 +5738,30 @@ endmodule
     CHECK(count == 5);
 }
 
-TEST_CASE("Wildcard equality requires integral operands") {
+TEST_CASE("Wildcard equality requires integral operands or handles") {
     auto tree = SyntaxTree::fromText(R"(
-class C;
+interface class I;
 endclass
+
+class C implements I;
+endclass
+
+class D;
+endclass
+
+interface ifc;
+endinterface
 
 module m;
     event e1, e2;
     chandle h1, h2;
     C c1, c2;
+    D d;
+    I i;
+    virtual ifc v1, v2;
     real r;
+    string s;
+    int arr1 [2], arr2 [2];
     logic [3:0] l;
     logic b;
 
@@ -5760,6 +5774,18 @@ module m;
         b = h1 ==? h2;
         b = c1 !=? c2;
         b = r ==? 1.0;
+        b = c1 ==? null;
+        b = null !=? h1;
+        b = c1 ==? i;
+        b = i !=? c1;
+        b = null ==? null;
+        b = c1 ==? d;
+        b = h1 ==? c1;
+        b = v1 ==? v2;
+        b = v1 ==? null;
+        b = s ==? "a";
+        b = arr1 ==? arr2;
+        b = c1 ==? 0;
     end
 endmodule
 )");
@@ -5768,7 +5794,7 @@ endmodule
     compilation.addSyntaxTree(tree);
 
     auto& diags = compilation.getAllDiagnostics();
-    REQUIRE(diags.size() == 5);
+    REQUIRE(diags.size() == 10);
     for (auto& d : diags)
         CHECK(d.code == diag::BadBinaryExpression);
 }

@@ -378,6 +378,8 @@ TEST_CASE("Integer operators") {
 
     // Wildcard equality
     EVAL("5'b11001 ==? {1'b1 / 1'b0, 4'b1001}", 1);
+    EVAL("null ==? null", 1);
+    EVAL("null !=? null", 0);
     EVAL("({1'b1 / 1'b0, 4'b1001} ==? 5'b11001) === 'x", 1);
 
 #undef EVAL

@@ -939,7 +939,7 @@ Expression& BinaryExpression::fromComponents(Expression& lhs, Expression& rhs, B
             // - they are both integral or floating (only integral for wildcard ops)
             // - both classes or null, and assignment compatible
             // - both chandles or null
-            // - both aggregates and equivalent
+            // - both aggregates and equivalent (not for wildcard ops)
             if (bothNumeric) {
                 // For equality and inequality, result is four state if either operand is
                 // four state. For case equality and case inequality, result is never four
@@ -1024,10 +1024,15 @@ Expression& BinaryExpression::fromComponents(Expression& lhs, Expression& rhs, B
                     good = false;
                 }
 
-                // Wildcard equality operators only apply to integral operands.
+                // Besides integral operands, the wildcard equality operators take class
+                // handles, chandles and null, for which they are equivalent to the
+                // logical equality operators [11.4.6].
                 if (op == BinaryOperator::WildcardEquality ||
                     op == BinaryOperator::WildcardInequality) {
-                    good = false;
+                    auto isHandle = [](const Type& type) {
+                        return type.isClass() || type.isCHandle() || type.isNull();
+                    };
+                    good &= isHandle(*lt) && isHandle(*rt);
                 }
 
                 if (!isContext) {
