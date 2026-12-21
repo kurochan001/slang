@@ -1667,7 +1667,23 @@ Expression& AssertionInstanceExpression::bindPort(const Symbol& symbol, SourceRa
             if (!regExpr)
                 return badExpr(comp, nullptr);
 
-            auto& expr = selfDetermined(comp, *regExpr, argCtx, argCtx.flags);
+            auto* actual = &create(comp, *regExpr, argCtx, argCtx.flags);
+            auto parentKind = formal.getParentScope()->asSymbol().kind;
+            if ((parentKind == SymbolKind::Sequence || parentKind == SymbolKind::Property) &&
+                !instanceCtx.flags.has(ASTFlags::LValue) && type.isIntegral() &&
+                actual->type->isIntegral() && !isVariableLValue(*actual)) {
+                // 16.8.1: cast before substitution. Propagate the cast context
+                // into the actual, then fence it off even when its type matches.
+                auto target = OpInfo::binaryType(comp, &type, actual->type, false,
+                                                 /* signednessFromRt */ true);
+                contextDetermined(argCtx, actual, nullptr, *target, range,
+                                  ConversionKind::Explicit);
+                return *comp.emplace<ConversionExpression>(type, ConversionKind::Explicit,
+                                                           *actual, range);
+            }
+
+            selfDetermined(argCtx, actual);
+            auto& expr = *actual;
             CheckerArgVisitor(instanceCtx, formal, expr, range);
             expr.sourceRange = range;
 
