@@ -458,8 +458,13 @@ ConstantValue UnaryExpression::evalImpl(EvalContext& context) const {
             switch (op) {
                 OP(Preincrement, ++v);
                 OP(Predecrement, --v);
-                OP(Postincrement, v + 1);
-                OP(Postdecrement, v - 1);
+                case UnaryOperator::Postincrement:
+                case UnaryOperator::Postdecrement: {
+                    // Keep the width of the selected lvalue, including a single bit.
+                    auto previous = op == UnaryOperator::Postincrement ? v++ : v--;
+                    lvalue.store(v);
+                    return previous;
+                }
                 default:
                     SLANG_UNREACHABLE;
             }
