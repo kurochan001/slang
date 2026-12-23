@@ -2000,17 +2000,16 @@ ConstantValue TaggedUnionExpression::evalImpl(EvalContext& context) const {
     }
     else {
         uint32_t tagBits = ct.as<PackedUnionType>().tagBits;
-        if (tagBits == 0)
-            return nullptr;
-
         ConstantValue result = type->getDefaultValue();
         auto& resultInt = result.integer();
 
         // The tag lives in the upper bits and the value is in the lower bits.
-        // Any bits in between are undefined.
+        // Any bits in between are undefined. The tag of a sole member has no bits.
         bitwidth_t bits = resultInt.getBitWidth();
-        resultInt.set(int32_t(bits - 1), int32_t(bits - tagBits),
-                      SVInt(tagBits, field.fieldIndex, false));
+        if (tagBits) {
+            resultInt.set(int32_t(bits - 1), int32_t(bits - tagBits),
+                          SVInt(tagBits, field.fieldIndex, false));
+        }
 
         if (initVal) {
             auto& valInt = initVal.integer();

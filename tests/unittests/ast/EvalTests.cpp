@@ -3624,6 +3624,72 @@ endfunction
     NO_SESSION_ERRORS;
 }
 
+TEST_CASE("Pattern matching eval of packed types") {
+    ScriptSession session;
+    session.eval(R"(
+typedef union tagged packed {
+    void Idle;
+    byte Num;
+    struct packed { bit signed [3:0] lo; bit [7:0] hi; } Pair;
+    union tagged packed { logic [2:0] A; logic [5:0] B; } Nest;
+} item_t;
+)");
+    session.eval("typedef union tagged packed { logic [7:0] Only; } one_t;");
+
+    session.eval(R"(
+function automatic int f(item_t it);
+    case (it) matches
+        tagged Idle: return -100;
+        tagged Num 5: return 500;
+        tagged Num .n &&& (n < 0): return n;
+        tagged Pair '{hi: 7, lo: .l}: return l;
+        tagged Pair .p: return p.hi;
+        tagged Nest (tagged B .b): return b;
+        tagged Nest .*: return 9;
+        default: return 1000;
+    endcase
+endfunction
+)");
+
+    CHECK(session.eval("f(tagged Idle)").integer() == -100);
+    CHECK(session.eval("f(tagged Num 5)").integer() == 500);
+    CHECK(session.eval("f(tagged Num (-6))").integer() == -6);
+    CHECK(session.eval("f(tagged Num 6)").integer() == 1000);
+    CHECK(session.eval("f(tagged Pair '{-3, 7})").integer() == -3);
+    CHECK(session.eval("f(tagged Pair '{-3, 8})").integer() == 8);
+    CHECK(session.eval("f(tagged Nest (tagged B 33))").integer() == 33);
+    CHECK(session.eval("f(tagged Nest (tagged A 1))").integer() == 9);
+
+    session.eval(R"(
+function automatic int g(logic [9:0] bits);
+    union tagged packed { logic [7:0] A; logic [7:0] B; logic [7:0] C; } u;
+    u = bits;
+    casez (u) matches
+        tagged B 8'b1???0000: return 1;
+    endcase
+    casex (u) matches
+        tagged B 8'b1???xxxx: return 2;
+    endcase
+    case (u) matches
+        tagged C .c: return c;
+    endcase
+    return 0;
+endfunction
+)");
+    CHECK(session.eval("g(10'b01_1010_0000)").integer() == 1);
+    CHECK(session.eval("g(10'b0z_1010_0000)").integer() == 1);
+    CHECK(session.eval("g(10'b0x_1010_0000)").integer() == 2);
+    CHECK(session.eval("g(10'b10_0000_0011)").integer() == 3);
+    CHECK(session.eval("g(10'bxx_0000_0011)").integer() == 0);
+
+    // The tag of a sole member has no bits.
+    session.eval("one_t o = tagged Only 8'h5a;");
+    CHECK(session.eval("$bits(one_t)").integer() == 8);
+    CHECK(session.eval("o.Only").integer() == 0x5a);
+    CHECK(session.eval("o matches tagged Only 8'h5a ? 1 : 0").integer() == 1);
+    NO_SESSION_ERRORS;
+}
+
 TEST_CASE("Pattern matching eval") {
     ScriptSession session;
     session.eval(R"(

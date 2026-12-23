@@ -41,6 +41,14 @@ struct EquivalentToVisitor {
     }
 };
 
+// The value of a field inside the bits of a packed struct or union, in the field's own type.
+ConstantValue selectField(const SVInt& bits, int32_t offset, const FieldSymbol& field) {
+    auto& type = field.getType();
+    const auto width = type.getBitWidth();
+    ConstantValue part = bits.slice(offset + int32_t(width) - 1, offset);
+    return part.convertToInt(width, type.isSigned(), type.isFourState());
+}
+
 } // namespace
 
 namespace slang::ast {
@@ -345,6 +353,30 @@ ConstantValue TaggedPattern::evalImpl(EvalContext& context, const ConstantValue&
     if (value.bad())
         return nullptr;
 
+    if (value.isInteger()) {
+        // The tag of a packed union is in its upper bits, compared as any other bits are,
+        // and the member's value is in the lower bits.
+        auto& type = member.getParentScope()->asSymbol().as<PackedUnionType>();
+        auto& bits = value.integer();
+        const auto width = int32_t(bits.getBitWidth());
+        if (type.tagBits) {
+            const auto tag = bits.slice(width - 1, width - int32_t(type.tagBits));
+            const SVInt expected(type.tagBits, member.fieldIndex, false);
+            const bool same = conditionKind == CaseStatementCondition::WildcardJustZ
+                                  ? caseZWildcardEqual(expected, tag)
+                              : conditionKind == CaseStatementCondition::WildcardXOrZ
+                                  ? caseXWildcardEqual(expected, tag)
+                                  : exactlyEqual(expected, tag);
+            if (!same)
+                return SVInt(1, 0, false);
+        }
+
+        if (!valuePattern)
+            return SVInt(1, 1, false);
+
+        return valuePattern->eval(context, selectField(bits, 0, member), conditionKind);
+    }
+
     // Check if the union's active member matches the one in our pattern.
     auto& unionVal = value.unionVal();
     if (unionVal->activeMember != member.fieldIndex)
@@ -495,10 +527,9 @@ ConstantValue StructurePattern::evalImpl(EvalContext& context, const ConstantVal
     else {
         auto& cvi = value.integer();
         for (auto& fp : patterns) {
-            int32_t io = (int32_t)fp.field->bitOffset;
-            int32_t width = (int32_t)fp.field->getType().getBitWidth();
-
-            auto cv = fp.pattern->eval(context, cvi.slice(width + io - 1, io), conditionKind);
+            auto cv = fp.pattern->eval(context,
+                                       selectField(cvi, int32_t(fp.field->bitOffset), *fp.field),
+                                       conditionKind);
             if (!cv.isTrue())
                 return cv;
         }
