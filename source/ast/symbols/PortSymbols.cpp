@@ -1114,22 +1114,69 @@ public:
             return;
         }
 
+        // The connection is bound as that of any other port, so for an output it is the
+        // assignment to the connected lvalue, and for an input it has the width of the port.
+        // The bits that such a value has from a narrower or wider operand are selected from
+        // the operand itself, which can name a net.
+        const Expression* whole = expr;
+        if (expr->kind == ExpressionKind::Assignment)
+            whole = expr = &expr->as<AssignmentExpression>().left();
+        else {
+            while (expr->kind == ExpressionKind::Conversion) {
+                auto& conv = expr->as<ConversionExpression>();
+                if (!conv.isImplicit() || !conv.operand().type->isIntegral())
+                    break;
+                expr = &conv.operand();
+            }
+        }
+
+        // A net of a user-defined nettype has no conversion, so it is not extended; the
+        // analysis checks its type against that of the part it connects to.
         const auto exprWidth = expr->type->getBitWidth();
+        auto wholeWidth = whole->type->getBitWidth();
+        if (exprWidth < wholeWidth) {
+            SmallVector<PortSymbol::NetTypeRange, 4> nets;
+            PortSymbol::getNetRanges(*expr, nets);
+            if (std::ranges::any_of(nets, [](auto& net) { return !net.netType->isBuiltIn(); }))
+                wholeWidth = exprWidth;
+        }
 
         bitwidth_t index = 0;
         for (auto port : std::views::reverse(mp.ports)) {
-            if (index >= exprWidth) {
-                results.push_back(emptyConnection(*port));
-                continue;
-            }
-
             const auto portWidth = port->getType().getBitWidth();
-            ConstantRange range{int32_t(index + portWidth - 1), int32_t(index)};
+            const auto lsb = index;
             index += portWidth;
 
-            auto& e = Expression::buildPackedSelectTree(comp, *const_cast<Expression*>(expr), range,
+            auto base = expr;
+            auto width = portWidth;
+            auto type = &port->getType();
+            if (index > exprWidth) {
+                if (index <= wholeWidth) {
+                    // Some bits come from the extension of a narrower value.
+                    base = whole;
+                }
+                else if (lsb >= exprWidth) {
+                    results.push_back(emptyConnection(*port));
+                    continue;
+                }
+                else {
+                    // The connection ends inside this part.
+                    width = exprWidth - lsb;
+                }
+            }
+            else if (port == mp.ports.front() && port->direction == ArgumentDirection::Out &&
+                     index < exprWidth) {
+                // The lvalue is wider than the port. The value of a port concatenation is
+                // unsigned, so it is extended with zeros.
+                width = exprWidth - lsb;
+                type = &comp.getType(portWidth,
+                                     type->getIntegralFlags() & IntegralFlags::FourState);
+            }
+
+            ConstantRange range{int32_t(lsb + width - 1), int32_t(lsb)};
+            auto& e = Expression::buildPackedSelectTree(comp, *const_cast<Expression*>(base), range,
                                                         context);
-            auto subExpr = &bindExplicitConnection(e, port->direction, port->getType(), context,
+            auto subExpr = &bindExplicitConnection(e, port->direction, *type, context,
                                                    expr->sourceRange);
             results.push_back(comp.emplace<PortConnection>(*port, *subExpr));
         }
@@ -1972,10 +2019,7 @@ const Expression* PortConnection::getExpression() const {
         context.setPort(port);
 
         if (!connectedSymbol) {
-            if (port.kind == SymbolKind::MultiPort)
-                expr = &Expression::bind(*exprSyntax, context);
-            else
-                expr = &Expression::bindArgument(*type, direction, {}, *exprSyntax, context);
+            expr = &Expression::bindArgument(*type, direction, {}, *exprSyntax, context);
             return expr;
         }
 

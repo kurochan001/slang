@@ -2493,8 +2493,9 @@ endmodule
     compilation.addSyntaxTree(tree);
 
     auto& diags = compilation.getAllDiagnostics();
-    REQUIRE(diags.size() == 1);
+    REQUIRE(diags.size() == 2);
     CHECK(diags[0].code == diag::NoImplicitConversion);
+    CHECK(diags[1].code == diag::PortWidthExpand);
 }
 
 TEST_CASE("Non-ANSI interface port dimensions see body declarations") {
@@ -2586,4 +2587,85 @@ module m7(.P(x), .Q(x)); input x; endmodule
     REQUIRE(diags.size() == 5);
     for (auto& diag : diags)
         CHECK(diag.code == diag::Redefinition);
+}
+
+TEST_CASE("Port concatenations connect as one port") {
+    auto tree = SyntaxTree::fromText(R"(
+module in({a, b}); input [3:0] a; input b; endmodule
+module out({c, d}); output signed [1:0] c; output d; assign c = 2, d = 1; endmodule
+module io({x, y}); inout [3:0] x; inout y; endmodule
+
+module top;
+    wire [2:0] narrow; wire [9:0] wide; wire [7:0] o; wire o1; wire signed [2:0] s;
+    logic [2:0] p, q;
+    in i1(narrow), i2(s), i3(p + q), i4[1:0](wide);
+    out o2(o), o3(o1);
+    io io1(narrow), io2[1:0](wide);
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    // The parts of a connection, leftmost first, as ranges of the connected net or variable
+    // and as widths of what has no such range.
+    auto parts = [&](std::string_view path) {
+        std::string result;
+        auto sym = compilation.getRoot().lookupName(path);
+        REQUIRE(sym);
+        auto conns = sym->as<InstanceSymbol>().getPortConnections();
+        for (auto conn : std::views::reverse(conns)) {
+            if (!result.empty())
+                result += ' ';
+
+            auto expr = conn->getExpression();
+            if (!expr) {
+                result += "none";
+                continue;
+            }
+
+            if (expr->kind == ExpressionKind::Assignment)
+                expr = &expr->as<AssignmentExpression>().left();
+            while (expr->kind == ExpressionKind::Conversion)
+                expr = &expr->as<ConversionExpression>().operand();
+
+            if (expr->kind == ExpressionKind::NamedValue) {
+                result += "all";
+                continue;
+            }
+
+            EvalContext ctx(ASTContext(compilation.getRoot(), LookupLocation::max));
+            const Expression* value = expr;
+            int32_t offset = 0;
+            while (value->kind == ExpressionKind::RangeSelect ||
+                   value->kind == ExpressionKind::ElementSelect) {
+                auto range = value->evalSelector(ctx, true);
+                REQUIRE(range);
+                offset += range->right;
+                value = value->kind == ExpressionKind::RangeSelect
+                            ? &value->as<RangeSelectExpression>().value()
+                            : &value->as<ElementSelectExpression>().value();
+            }
+            result += fmt::format("{}[{}:{}]",
+                                  value->kind == ExpressionKind::NamedValue ? "" : "value",
+                                  offset + int32_t(expr->type->getBitWidth()) - 1, offset);
+        }
+        return result;
+    };
+
+    // The bits above a narrow connection are those of its extension to the width of the port.
+    CHECK(parts("top.i1") == "value[4:1] [0:0]");
+    CHECK(parts("top.i2") == "value[4:1] [0:0]");
+    CHECK(parts("top.i3") == "value[4:1] value[0:0]");
+
+    // Each instance of an array takes its own slice.
+    CHECK(parts("top.i4[0]") == "[4:1] [0:0]");
+    CHECK(parts("top.i4[1]") == "[9:6] [5:5]");
+    CHECK(parts("top.io2[0]") == "[4:1] [0:0]");
+    CHECK(parts("top.io2[1]") == "[9:6] [5:5]");
+
+    // A wide lvalue takes zeros beyond the port, and a narrow one ends inside it.
+    CHECK(parts("top.o2") == "[7:1] [0:0]");
+    CHECK(parts("top.o3") == "none all");
+    CHECK(parts("top.io1") == "[2:1] [0:0]");
 }
