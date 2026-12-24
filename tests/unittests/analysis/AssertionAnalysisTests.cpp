@@ -387,6 +387,36 @@ endmodule
     CHECK(diags[4].code == diag::DifferentClockInClockingBlock);
 }
 
+TEST_CASE("Clocks with simple and hierarchical names") {
+    auto& text = R"(
+module n(input a, clk);
+endmodule
+
+module m(input a, clk);
+    n other(a, clk);
+    property used; @(posedge m.clk) a; endproperty
+    sequence s; @(posedge m.clk) a; endsequence
+    clocking cb @(posedge clk);
+        property inner; used; endproperty
+    endclocking
+
+    assert property (cb.inner);
+    assert property (@(posedge clk) a and @(posedge m.clk) a);
+    assert property (@(posedge clk) s.triggered);
+
+    // The same name in another instance is another variable.
+    assert property (@(posedge clk) a and @(posedge other.clk) a);
+endmodule
+)";
+
+    Compilation compilation;
+    AnalysisManager analysisManager;
+
+    auto diags = analyze(text, compilation, analysisManager);
+    REQUIRE(diags.size() == 1);
+    CHECK(diags[0].code == diag::NoUniqueClock);
+}
+
 TEST_CASE("Multiclocked sequences with invalid concat / binary ops") {
     auto& text = R"(
 module m(input d, clk1, clk2, clk3);

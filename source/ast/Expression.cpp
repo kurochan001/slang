@@ -260,6 +260,12 @@ struct Expression::EquivalentToVisitor {
             return false;
 
         if (lhs.kind != rhs.kind) {
+            // A value has the same identity by its simple and by a hierarchical name.
+            if (ValueExpressionBase::isKind(lhs.kind) && ValueExpressionBase::isKind(rhs.kind)) {
+                return &lhs.template as<ValueExpressionBase>().symbol ==
+                       &rhs.as<ValueExpressionBase>().symbol;
+            }
+
             // A property referenced by name is the same as one accessed via 'this'.
             auto prop = lhs.getThisMemberReference();
             return prop && prop == rhs.getThisMemberReference();
