@@ -345,6 +345,48 @@ endmodule
     CHECK(diags[1].code == diag::DifferentClockInClockingBlock);
 }
 
+TEST_CASE("Clocks of declarations in clocking blocks") {
+    auto& text = R"(
+module m(input a, clk, clk2);
+    property other; @(posedge clk2) a; endproperty
+    property same; @(posedge clk) a; endproperty
+    property multi; @(posedge clk) a ##1 @(posedge clk2) a; endproperty
+    property formal(event e); @(e) a; endproperty
+    property inferred(event e = $inferred_clock); @(e) a; endproperty
+
+    // The rules hold for the declarations, whether an assertion uses them or not.
+    clocking cb @(posedge clk);
+        property p1; other; endproperty
+        property p2; same; endproperty
+        property p3; multi; endproperty
+        property p4(property p); p and other; endproperty
+        property p5; formal(posedge clk2); endproperty
+
+        // These depend on the instance.
+        property p6(event e); formal(e); endproperty
+        property p7; inferred; endproperty
+    endclocking
+
+    // The declaration already reported this one.
+    assert property (cb.p1);
+
+    assert property (cb.p6(posedge clk));
+    assert property (cb.p6(posedge clk2));
+endmodule
+)";
+
+    Compilation compilation;
+    AnalysisManager analysisManager;
+
+    auto diags = analyze(text, compilation, analysisManager);
+    REQUIRE(diags.size() == 5);
+    CHECK(diags[0].code == diag::DifferentClockInClockingBlock);
+    CHECK(diags[1].code == diag::MulticlockedInClockingBlock);
+    CHECK(diags[2].code == diag::DifferentClockInClockingBlock);
+    CHECK(diags[3].code == diag::DifferentClockInClockingBlock);
+    CHECK(diags[4].code == diag::DifferentClockInClockingBlock);
+}
+
 TEST_CASE("Multiclocked sequences with invalid concat / binary ops") {
     auto& text = R"(
 module m(input d, clk1, clk2, clk3);
@@ -1598,9 +1640,10 @@ endmodule // mm_09
     AnalysisManager analysisManager;
 
     auto diags = analyze(text, compilation, analysisManager);
-    REQUIRE(diags.size() == 2);
-    CHECK(diags[0].code == diag::AssertionNoClock);
+    REQUIRE(diags.size() == 3);
+    CHECK(diags[0].code == diag::DifferentClockInClockingBlock);
     CHECK(diags[1].code == diag::AssertionNoClock);
+    CHECK(diags[2].code == diag::AssertionNoClock);
 }
 
 TEST_CASE("Clock resolution tests 16") {

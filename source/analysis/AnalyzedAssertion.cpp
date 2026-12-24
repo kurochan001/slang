@@ -347,10 +347,10 @@ struct AssertionVisitor {
     bool hasMatchItems = false;
 
     // When checking a declaration on its own, only the local variable flow
-    // rules are reported; everything else depends on how it is instantiated
-    // and gets diagnosed at each instance instead. Checks that report through
-    // other paths (clock inference, nonprocedural expressions) are skipped
-    // entirely in this mode.
+    // rules and the clocks within a clocking block are reported; everything
+    // else depends on how it is instantiated and gets diagnosed at each
+    // instance instead. Checks that report through other paths (clock
+    // inference, nonprocedural expressions) are skipped entirely in this mode.
     bool localVarFlowOnly = false;
     Diagnostics discardedDiags;
 
@@ -450,6 +450,12 @@ struct AssertionVisitor {
             }
         }
 
+        // In a declaration checked on its own a placeholder argument makes only the
+        // expressions around it bad, not the instances beside it.
+        const bool outerBad = parent.bad;
+        if (localVarFlowOnly)
+            parent.bad = false;
+
         auto result = expr.body.visit(*this, flowClock, flags);
 
         // Output and inout formal args must have been definitely assigned
@@ -491,7 +497,7 @@ struct AssertionVisitor {
 
         // Named sequences and properties instantiated from within a clocking block
         // must be singly clocked and share the same clock as the clocking block.
-        if (!parent.bad && inClockingBlock && outerClock) {
+        if (!parent.bad && inClockingBlock && outerClock && !dependsOnInstance(result)) {
             if (result.isMulticlockedSeq || result.clocks.size() != 1 ||
                 !outerClock->isEquivalentTo(*result.clocks[0])) {
 
@@ -509,6 +515,7 @@ struct AssertionVisitor {
             }
         }
 
+        parent.bad |= outerBad;
         return result;
     }
 
@@ -1002,7 +1009,20 @@ private:
         expr.visit(exprVisitor);
     }
 
+    // The clocks of a declaration checked on its own are the ones of every instance,
+    // unless one of them comes from an argument or is inferred.
+    bool dependsOnInstance(const VisitResult& result) const {
+        return localVarFlowOnly &&
+               (hasInferredClockCall || result.clocks.empty() ||
+                std::ranges::any_of(result.clocks, [](auto clock) { return clock->bad(); }));
+    }
+
     bool isDiscarded(DiagCode code) const {
+        // The clocks within a clocking block are a rule for its declarations [16.16].
+        if (code == diag::MulticlockedInClockingBlock ||
+            code == diag::DifferentClockInClockingBlock)
+            return false;
+
         return localVarFlowOnly && (unknownMatchItem || (code != diag::AssertionLocalUnassigned &&
                                                          code != diag::AssertionFormalUnassigned &&
                                                          code != diag::AssertionFormalMultiAssign));
