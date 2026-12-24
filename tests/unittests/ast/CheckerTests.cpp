@@ -1102,6 +1102,53 @@ endmodule
     CHECK(diags[2].code == diag::CheckerConstCast);
 }
 
+TEST_CASE("Automatic variables passed on to nested checkers") {
+    auto tree = SyntaxTree::fromText(R"(
+module m;
+    logic clk;
+
+    checker asserts(logic v);
+        assert property (@(posedge clk) v);
+    endchecker
+    checker assigns(logic v);
+        logic r;
+        always_ff @(posedge clk) r <= v;
+    endchecker
+    checker good(logic v);
+        asserts inner(v);
+    endchecker
+    checker bad(logic v);
+        assigns inner(v);
+    endchecker
+
+    always @(posedge clk) begin
+        automatic logic k = 1;
+        good g(k);
+        bad b(k);
+    end
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(!diags.empty());
+    for (auto& diag : diags)
+        CHECK(diag.code == diag::CheckerAutoVarRef);
+
+    // Only the instance whose checker assigns the argument is reported.
+    auto& sm = *compilation.getSourceManager();
+    auto line = [&](std::string_view text) {
+        auto buffer = sm.getSourceText(diags[0].location.buffer());
+        return size_t(std::ranges::count(buffer.substr(0, buffer.find(text)), '\n')) + 1;
+    };
+    for (auto& diag : diags) {
+        auto at = sm.getLineNumber(diag.location);
+        CHECK((at == line("bad b(k)") || at == line("assigns inner(v)")));
+    }
+}
+
 TEST_CASE("Checker args with automatic vars, const casts in procedural assertions") {
     auto tree = SyntaxTree::fromText(R"(
 module m(input clk);

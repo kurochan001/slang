@@ -1705,6 +1705,67 @@ endmodule
     CHECK(diags[0].code == diag::InvalidMulticlockedSeqOp);
 }
 
+TEST_CASE("Inferred clock passed on to nested checkers") {
+    auto& text = R"(
+module m;
+    logic clk, clk2, a;
+    checker leaf(event e, logic v);
+        assert property (@e v);
+        assert property (@(posedge clk) v and @e v);
+    endchecker
+    checker middle(event e, logic v);
+        leaf inner(e, v);
+    endchecker
+    checker outer(logic v, event e = $inferred_clock);
+        middle inner(e, v);
+    endchecker
+
+    always @(posedge clk) begin
+        automatic logic k = 1;
+        outer o(k);
+    end
+
+    if (1) begin
+        default clocking @(posedge clk); endclocking
+        outer o(a);
+    end
+
+    // The innermost checker sees that this is another clock.
+    always @(posedge clk2) outer o(a);
+endmodule
+)";
+
+    Compilation compilation;
+    AnalysisManager analysisManager;
+
+    auto diags = analyze(text, compilation, analysisManager);
+    REQUIRE(diags.size() == 1);
+    CHECK(diags[0].code == diag::NoUniqueClock);
+}
+
+TEST_CASE("Default clock of a nested checker without a clock") {
+    auto& text = R"(
+module m;
+    logic clk, a;
+    checker leaf(logic v, event e = $inferred_clock);
+        assert property (@e v);
+    endchecker
+    checker outer(logic v, event e = $inferred_clock);
+        leaf inner(v);
+    endchecker
+
+    always @(posedge clk) outer o(a);
+endmodule
+)";
+
+    Compilation compilation;
+    AnalysisManager analysisManager;
+
+    auto diags = analyze(text, compilation, analysisManager);
+    REQUIRE(diags.size() == 1);
+    CHECK(diags[0].code == diag::NoInferredClock);
+}
+
 TEST_CASE("Clock inference ignores references in immediate assertion conditions") {
     auto& text = R"(
 module m;

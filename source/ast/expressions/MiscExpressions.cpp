@@ -1401,8 +1401,10 @@ struct CheckerArgVisitor : public ASTVisitor<CheckerArgVisitor, VisitFlags::AllG
         // Checker arguments that contain references to automatic variables or
         // const cast expressions can only be used in assertion expressions.
         // Immediate and deferred assertions in checker procedures count too,
-        // matching concurrent assertions there, as other tools allow.
+        // matching concurrent assertions there, as other tools allow. A nested
+        // checker instance can take them too, which checks its own uses.
         if (context.flags.has(ASTFlags::AssertionExpr) ||
+            context.flags.has(ASTFlags::CheckerConnection) ||
             context.flags.has(ASTFlags::ImmediateAssertionCond) ||
             formal.getParentScope()->asSymbol().kind != SymbolKind::CheckerInstanceBody) {
             return;

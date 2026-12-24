@@ -113,6 +113,14 @@ struct AnalysisScopeVisitor {
         if (symbol.body.flags.has(InstanceFlags::Uninstantiated) || symbol.body.isProcedural)
             return;
 
+        // An instance within a procedural checker can have arguments of that checker,
+        // which depend on the procedure.
+        if (parentProcedure) {
+            checkShadow(symbol);
+            manager.analyzeCheckerInstance(symbol, *parentProcedure);
+            return;
+        }
+
         manager.analyzeSymbolAsync(symbol);
         checkShadow(symbol);
         visitExprs(symbol);

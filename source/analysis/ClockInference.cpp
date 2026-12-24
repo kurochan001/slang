@@ -70,39 +70,41 @@ static const TimingControl* findInferredClock(
             return inst.clock;
     }
 
-    if (parentProcedure) {
-        // We can be called either with a parentProcedure that is a procedural block
-        // containing our assertion, or with a parentProcedure that is a procedural
-        // block containing a parent checker instance. This lookup here only wants
-        // to deal with finding checker formals, so if we're in the first case try
-        // looking upward again to find a checker.
-        if (parentProcedure->parentProcedure) {
-            // This is only ever true when we're in a procedural checker,
-            // so go ahead and return the containing procedure's inferred clock.
-            parentProcedure = parentProcedure->parentProcedure;
-            return parentProcedure->getInferredClock();
-        }
+    // Otherwise the call is the default of a checker's argument. The checker is not
+    // always the innermost one around the target, as a checker can pass its arguments
+    // on to a nested one. The clock is the one in effect where that checker is
+    // instantiated [16.14.7].
+    //
+    // We can be called either with a parentProcedure that is a procedural block
+    // containing our assertion, or with a parentProcedure that is a procedural
+    // block containing a parent checker instance. Only the latter is of interest here.
+    auto procedure = parentProcedure;
+    if (procedure && procedure->analyzedSymbol == &currSymbol)
+        procedure = procedure->parentProcedure;
 
-        // Otherwise if we're in a regular procedure within a procedural checker
-        // we can refer to that checker's formal args, which can have the
-        // inferred_clock call.
-        auto scope = currSymbol.getParentScope();
-        SLANG_ASSERT(scope);
-        if (scope->asSymbol().kind == SymbolKind::CheckerInstanceBody) {
+    for (auto scope = currSymbol.getParentScope(); scope;) {
+        auto& sym = scope->asSymbol();
+        scope = sym.getHierarchicalParent();
+        if (sym.kind != SymbolKind::CheckerInstanceBody)
+            continue;
+
+        auto& body = sym.as<CheckerInstanceBodySymbol>();
+        if (&body.checker == &target) {
+            if (body.isProcedural)
+                return procedure ? procedure->getInferredClock() : nullptr;
+
             // For a non-procedural checker, the inferred clock comes from the
             // default clocking in effect where the checker is instantiated,
             // which is not necessarily the same as where it was declared.
-            auto& body = scope->asSymbol().as<CheckerInstanceBodySymbol>();
-            if (!body.isProcedural) {
-                auto instScope = body.getHierarchicalParent();
-                SLANG_ASSERT(instScope);
-                if (auto defClk = instScope->getCompilation().getDefaultClocking(*instScope))
-                    return &defClk->as<ClockingBlockSymbol>().getEvent();
-                return nullptr;
-            }
-
-            return parentProcedure->getInferredClock();
+            SLANG_ASSERT(scope);
+            if (auto defClk = scope->getCompilation().getDefaultClocking(*scope))
+                return &defClk->as<ClockingBlockSymbol>().getEvent();
+            return nullptr;
         }
+
+        // The instance is in the procedure, which can be one of an outer checker.
+        if (body.isProcedural && procedure)
+            procedure = procedure->parentProcedure;
     }
 
     return nullptr;
