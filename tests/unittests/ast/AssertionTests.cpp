@@ -866,6 +866,82 @@ endmodule
     NO_COMPILATION_ERRORS;
 }
 
+TEST_CASE("Events passed on through untyped arguments") {
+    auto tree = SyntaxTree::fromText(R"(
+module m;
+    logic clk, a;
+    clocking cb @(posedge clk); endclocking
+
+    sequence used(f, w);
+        @f w;
+    endsequence
+    property typed(event e);
+        used(e, a);
+    endproperty
+    property untyped_one(untyped e);
+        used((e), a);
+    endproperty
+    property two(event e);
+        untyped_one(e);
+    endproperty
+    checker c(untyped e);
+        assert property (typed(e));
+    endchecker
+
+    assert property (used(cb, a));
+    assert property (typed(posedge clk));
+    assert property (typed(cb));
+    assert property (untyped_one(posedge clk iff a));
+    assert property (untyped_one(cb));
+    assert property (two((posedge clk, negedge clk)));
+    c c1(posedge clk);
+    c c2(cb);
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+    NO_COMPILATION_ERRORS;
+}
+
+TEST_CASE("Events passed on to uses that are no events") {
+    auto tree = SyntaxTree::fromText(R"(
+module m;
+    logic clk, a;
+    clocking cb @(posedge clk); endclocking
+
+    sequence value(f);
+        @(posedge clk) f;
+    endsequence
+    sequence number(logic f);
+        @(posedge clk) f;
+    endsequence
+    property operand(event e);
+        value(e + 1);
+    endproperty
+    property typed(event e);
+        number(e);
+    endproperty
+    property passed(untyped e);
+        value(e);
+    endproperty
+
+    assert property (value(cb));
+    assert property (passed(posedge clk));
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() == 4);
+    CHECK(diags[0].code == diag::EventExprAssertionArg);
+    CHECK(diags[1].code == diag::EventExprAssertionArg);
+    CHECK(diags[2].code == diag::NotAValue);
+    CHECK(diags[3].code == diag::InvalidSignalEventInSeq);
+}
+
 TEST_CASE("Sequence event expr errors") {
     auto tree = SyntaxTree::fromText(R"(
 logic x,y;

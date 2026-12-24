@@ -848,7 +848,18 @@ bool AssertionInstanceExpression::checkAssertionArg(const PropertyExprSyntax& pr
             // name resolution errors even if the argument ends up being unused in the
             // body of the sequence / property.
             if (regExpr) {
-                auto& bound = Expression::bind(*regExpr, ctx, ASTFlags::AllowUnboundedLiteral);
+                bitmask<ASTFlags> extraFlags = ASTFlags::AllowUnboundedLiteral;
+                auto expr = regExpr;
+                while (expr->kind == SyntaxKind::ParenthesizedExpression)
+                    expr = expr->as<ParenthesizedExpressionSyntax>().expression;
+
+                // The name of a clocking block or of an 'event' formal is an event
+                // expression as well [16.8]. Actual usage later on will report an
+                // error if the argument isn't used as one.
+                if (NameSyntax::isKind(expr->kind))
+                    extraFlags |= ASTFlags::AssertionInstanceArgCheck | ASTFlags::AllowClockingBlock;
+
+                auto& bound = Expression::bind(*regExpr, ctx, extraFlags);
                 result = &bound;
                 return !bound.bad();
             }
@@ -1544,6 +1555,13 @@ Expression& AssertionInstanceExpression::bindPort(const Symbol& symbol, SourceRa
         return badExpr(comp, nullptr);
     }
 
+    // An argument that is passed on to another instance can be an event expression
+    // where that instance can have one: when it is used as an event there, or while
+    // it is checked as an argument.
+    const bool isArgCheck = instanceCtx.flags.has(ASTFlags::AssertionInstanceArgCheck);
+    const bool isEvent = instanceCtx.flags.has(ASTFlags::EventExpression) &&
+                         instanceCtx.flags.has(ASTFlags::AllowClockingBlock);
+
     auto& argTuple = const_cast<std::tuple<const syntax::PropertyExprSyntax*, ASTContext>&>(
         it->second);
 
@@ -1570,8 +1588,7 @@ Expression& AssertionInstanceExpression::bindPort(const Symbol& symbol, SourceRa
         if (typeKind == SymbolKind::EventType &&
             (formalParentKind == SymbolKind::Sequence ||
              formalParentKind == SymbolKind::Property) &&
-            (!instanceCtx.flags.has(ASTFlags::EventExpression) ||
-             !instanceCtx.flags.has(ASTFlags::AllowClockingBlock))) {
+            !isEvent && !isArgCheck) {
             instanceCtx.addDiag(diag::EventExprAssertionArg, range);
         }
         return badExpr(comp, nullptr);
@@ -1601,6 +1618,11 @@ Expression& AssertionInstanceExpression::bindPort(const Symbol& symbol, SourceRa
 
     switch (typeKind) {
         case SymbolKind::UntypedType:
+            if (isArgCheck)
+                argCtx.flags |= ASTFlags::AssertionInstanceArgCheck | ASTFlags::AllowClockingBlock;
+            if (isEvent)
+                argCtx.flags |= ASTFlags::EventExpression | ASTFlags::AllowClockingBlock;
+
             // Untyped formals allow everything. Bind as a regular expression
             // if possible and fall back to an assertion expression if not.
             if (regExpr) {
@@ -1622,8 +1644,7 @@ Expression& AssertionInstanceExpression::bindPort(const Symbol& symbol, SourceRa
                 }
                 return result;
             }
-            else if (instanceCtx.flags.has(ASTFlags::EventExpression) &&
-                     instanceCtx.flags.has(ASTFlags::AllowClockingBlock)) {
+            else if (isEvent) {
                 // In an event expression, a referenced argument gets interpreted
                 // as an event expression itself and not as an assertion expression.
                 auto& timing = bindClockingEvent(*propExpr, argCtx);
@@ -1656,8 +1677,8 @@ Expression& AssertionInstanceExpression::bindPort(const Symbol& symbol, SourceRa
             // If an event expression is allowed here, bind and return. Otherwise issue
             // an error, since an 'event' argument can only be used where event expressions
             // are allowed, regardless of what the actual argument expression looks like.
-            if (instanceCtx.flags.has(ASTFlags::EventExpression) &&
-                instanceCtx.flags.has(ASTFlags::AllowClockingBlock)) {
+            // An argument that is only checked can be used as an event later on.
+            if (isEvent || isArgCheck) {
                 auto& timing = bindClockingEvent(*propExpr, argCtx);
                 return *comp.emplace<ClockingEventExpression>(comp.getVoidType(), timing, range);
             }
