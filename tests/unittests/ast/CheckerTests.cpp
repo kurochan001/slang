@@ -370,6 +370,40 @@ endmodule
     CHECK(diags[3].code == diag::CheckerHierarchical);
 }
 
+TEST_CASE("Hierarchical lookup into an array of checkers disallowed") {
+    auto tree = SyntaxTree::fromText(R"(
+checker leaf(q);
+endchecker
+
+checker c(q);
+    int i;
+    leaf deep(q);
+    if (1) begin : g
+        int j;
+    end
+endchecker
+
+module m;
+    c one[3:0](3);
+    c two[1:0][3:2](3);
+    int a = one[0].i;
+    int b = m.one[1].g.j;
+    int d = two[1][2].i;
+    int e = one[7].i;
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() == 4);
+    CHECK(diags[0].code == diag::CheckerHierarchical);
+    CHECK(diags[1].code == diag::CheckerHierarchical);
+    CHECK(diags[2].code == diag::CheckerHierarchical);
+    CHECK(diags[3].code == diag::ScopeIndexOutOfRange);
+}
+
 TEST_CASE("Nested checker name lookup") {
     auto tree = SyntaxTree::fromText(R"(
 checker c(q);

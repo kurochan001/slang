@@ -527,6 +527,16 @@ bool lookupDownward(std::span<const NamePlusLoc> nameParts, NameComponents name,
             symbol = Lookup::selectChild(*symbol, name.selectors, context, result);
             if (!symbol)
                 return false;
+
+            // An element of an array of checkers is as closed as a single one.
+            if (symbol->kind == SymbolKind::CheckerInstance) {
+                auto& diag = result.addDiag(*context.scope, diag::CheckerHierarchical,
+                                            it->dotLocation);
+                diag << name.range;
+                diag << it->name.range;
+                diag.addNote(diag::NoteDeclarationHere, symbol->location);
+                return true;
+            }
         }
 
         if (symbol->kind == SymbolKind::Instance) {
