@@ -1286,8 +1286,19 @@ void DriverTracker::applyInstanceSideEffect(AnalysisContext& context, DriverAllo
 }
 
 static const Symbol* findAnyVars(const Expression& expr) {
-    if (auto sym = expr.getSymbolReference(); sym && sym->kind != SymbolKind::Net)
-        return sym;
+    if (auto sym = expr.getSymbolReference(); sym && sym->kind != SymbolKind::Net) {
+        if (sym->kind != SymbolKind::Field)
+            return sym;
+
+        // A member is as its whole is, a net or a variable.
+        const Symbol* variable = nullptr;
+        expr.visitSymbolReferences([&](const Expression&, const Symbol& part) {
+            if (!variable && VariableSymbol::isKind(part.kind) && part.kind != SymbolKind::Field)
+                variable = &part;
+        });
+        if (variable)
+            return variable;
+    }
 
     if (expr.kind == ExpressionKind::Concatenation) {
         for (auto op : expr.as<ConcatenationExpression>().operands()) {

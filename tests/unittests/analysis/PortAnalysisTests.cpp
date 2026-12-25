@@ -127,6 +127,41 @@ endmodule
     CHECK(diags[0].code == diag::InterconnectPortVar);
 }
 
+TEST_CASE("Interconnect port connected to a member") {
+    auto& code = R"(
+typedef struct packed { logic [1:0] a; logic b; } s;
+typedef struct { logic [1:0] a; logic b; } u;
+module p(inout interconnect a);
+endmodule
+
+module q(input interconnect a);
+endmodule
+
+module top;
+    wire s n;
+    wire u m [0:1];
+    s v;
+    u w;
+    p p1(n.a);
+    p p2(m[0].b);
+    p p3(n.a[1]);
+    p p4({n.b, m[1].a[0]});
+    q q1(n.a);
+    q q2(m[0].b);
+    q q3(v.a);
+    q q4({n.b, w.a[0]});
+endmodule
+)";
+
+    Compilation compilation;
+    AnalysisManager analysisManager;
+
+    auto diags = analyze(code, compilation, analysisManager);
+    REQUIRE(diags.size() == 2);
+    CHECK(diags[0].code == diag::InterconnectPortVar);
+    CHECK(diags[1].code == diag::InterconnectPortVar);
+}
+
 TEST_CASE("Interconnect net collapsing cross-module assignments") {
     auto& code = R"(
 module netlist;
