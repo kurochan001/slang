@@ -97,9 +97,13 @@ enum class NameOptions {
     SequenceExpr = 1 << 5,
 
     /// This name does not allow class scope components.
-    NoClassScope = 1 << 6
+    NoClassScope = 1 << 6,
+
+    /// A delay can follow this name, so a hash belongs to the name only
+    /// when a scope operator comes after its parameter assignment.
+    DelayCanFollow = 1 << 7
 };
-SLANG_BITMASK(NameOptions, NoClassScope)
+SLANG_BITMASK(NameOptions, DelayCanFollow)
 
 /// Various options for parsing types.
 enum class TypeOptions {
@@ -442,6 +446,7 @@ private:
     bool isMember();
     bool isPortDeclaration(bool inStatement);
     bool isNetDeclaration();
+    bool isDelayAfterName();
     bool isVariableDeclaration();
     bool isLocalVariableDeclaration();
     bool isHierarchyInstantiation(bool requireName);

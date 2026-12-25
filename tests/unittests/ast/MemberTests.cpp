@@ -361,6 +361,69 @@ endmodule
     CHECK(body.find<NetSymbol>("g").getType().getBitstreamWidth() == 16);
 }
 
+TEST_CASE("Delays after the name of a net's type") {
+    auto tree = SyntaxTree::fromText(R"(
+package p;
+    typedef struct { logic [1:0] a; logic b; } pair_t;
+    parameter w = 7;
+endpackage
+class C #(int N = 1);
+    typedef logic [N-1:0] vec_t;
+endclass
+module leaf #(int N = 1)(input logic i);
+endmodule
+module top;
+    typedef logic [3:0] nibble_t;
+    typedef nibble_t row_t [2];
+    wire nibble_t #3 a = 4'd1, b;
+    wand nibble_t #(5) c [2:0];
+    tri (strong0, weak1) row_t #(1, 2, 4) d = '{default: '1};
+    wire p::pair_t #p::w e;
+    wire C#(6)::vec_t f;
+    wire C#(6)::vec_t #2 g, h [1:0];
+    wire C#(.N(2))::vec_t #(4) k;
+    trireg nibble_t #(6:7:8) l;
+    wire nibble_t m;
+    leaf #(3) n (b[0]);
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+    NO_COMPILATION_ERRORS;
+
+    auto& body = compilation.getRoot().lookupName<InstanceSymbol>("top").body;
+    auto delayOf = [&](std::string_view name) {
+        auto delay = body.find<NetSymbol>(name).getDelay();
+        if (!delay)
+            return -1;
+        auto& expr = delay->kind == TimingControlKind::Delay3 ? delay->as<Delay3Control>().expr1
+                                                              : delay->as<DelayControl>().expr;
+        EvalContext context(ASTContext(body, LookupLocation::max));
+        return expr.eval(context).integer().as<int>().value();
+    };
+    auto widthOf = [&](std::string_view name) {
+        return body.find<NetSymbol>(name).getType().getBitstreamWidth();
+    };
+    CHECK(delayOf("a") == 3);
+    CHECK(delayOf("b") == 3);
+    CHECK(delayOf("c") == 5);
+    CHECK(delayOf("d") == 1);
+    CHECK(delayOf("e") == 7);
+    CHECK(delayOf("f") == -1);
+    CHECK(delayOf("g") == 2);
+    CHECK(delayOf("h") == 2);
+    CHECK(delayOf("k") == 4);
+    CHECK(delayOf("l") == 7);
+    CHECK(delayOf("m") == -1);
+    CHECK(widthOf("c") == 12);
+    CHECK(widthOf("d") == 8);
+    CHECK(widthOf("e") == 3);
+    CHECK(widthOf("g") == 6);
+    CHECK(widthOf("h") == 12);
+    CHECK(widthOf("k") == 2);
+}
+
 TEST_CASE("User defined nettypes") {
     auto tree1 = SyntaxTree::fromText(R"(
 module m;

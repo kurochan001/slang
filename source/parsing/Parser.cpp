@@ -786,7 +786,11 @@ MemberSyntax& Parser::parseNetDeclaration(AttrList attributes) {
                 << expansionHint.valueText();
     }
 
-    auto& type = parseDataType(TypeOptions::AllowImplicit);
+    // The name of a type can have a delay after it.
+    const bool named = (peek(TokenKind::Identifier) || peek(TokenKind::UnitSystemName)) &&
+                       isDelayAfterName();
+    auto& type = named ? factory.namedType(parseName(NameOptions::DelayCanFollow))
+                       : parseDataType(TypeOptions::AllowImplicit);
     auto delay = parseDelay3();
 
     Token semi;
@@ -1253,6 +1257,29 @@ bool Parser::isPortDeclaration(bool inStatement) {
     }
 
     return isPortDirection(kind);
+}
+
+bool Parser::isDelayAfterName() {
+    // The type of a net is not a class, so the parameters of a class
+    // in the name have a scope operator after them.
+    uint32_t index = 0;
+    while (peek(index).kind == TokenKind::Identifier ||
+           peek(index).kind == TokenKind::UnitSystemName) {
+        if (peek(++index).kind == TokenKind::Hash) {
+            if (peek(++index).kind != TokenKind::OpenParenthesis)
+                return true;
+            index++;
+            if (!scanTypePart<isNotInType>(index, TokenKind::OpenParenthesis,
+                                           TokenKind::CloseParenthesis)) {
+                return false;
+            }
+            if (peek(index).kind != TokenKind::DoubleColon)
+                return true;
+        }
+        if (peek(index++).kind != TokenKind::DoubleColon)
+            return false;
+    }
+    return false;
 }
 
 bool Parser::isNetDeclaration() {

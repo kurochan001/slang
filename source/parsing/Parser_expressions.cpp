@@ -999,6 +999,16 @@ NameSyntax& Parser::parseNamePart(bitmask<NameOptions> options) {
             if (options.has(NameOptions::NoClassScope))
                 return factory.identifierName(identifier);
 
+            if (options.has(NameOptions::DelayCanFollow)) {
+                uint32_t index = 1;
+                if (peek(index++).kind != TokenKind::OpenParenthesis ||
+                    !scanTypePart<isNotInType>(index, TokenKind::OpenParenthesis,
+                                               TokenKind::CloseParenthesis) ||
+                    peek(index).kind != TokenKind::DoubleColon) {
+                    return factory.identifierName(identifier);
+                }
+            }
+
             auto parameterValues = parseParameterValueAssignment();
             SLANG_ASSERT(parameterValues);
             return factory.className(identifier, *parameterValues);
