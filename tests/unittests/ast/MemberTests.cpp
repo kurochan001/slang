@@ -4,6 +4,7 @@
 #include "Test.h"
 
 #include "slang/ast/ASTVisitor.h"
+#include "slang/ast/EvalContext.h"
 #include "slang/ast/Statement.h"
 #include "slang/ast/expressions/AssignmentExpressions.h"
 #include "slang/ast/expressions/CallExpression.h"
@@ -286,6 +287,36 @@ endmodule
     REQUIRE(diags.size() == 3);
     for (auto& d : diags)
         CHECK(d.code == diag::Delay3OnUDNT);
+}
+
+TEST_CASE("Delays in declarations of user-defined nettype nets") {
+    auto tree = SyntaxTree::fromText(R"(
+nettype logic [3:0] nt;
+module top;
+    nt #3 a = 4'd1, b;
+    nt #(5) c;
+    nt d;
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+    NO_COMPILATION_ERRORS;
+
+    auto& body = compilation.getRoot().topInstances[0]->body;
+    auto delayOf = [&](std::string_view name) {
+        auto delay = body.find<NetSymbol>(name).getDelay();
+        if (!delay)
+            return -1;
+        auto& expr = delay->kind == TimingControlKind::Delay3 ? delay->as<Delay3Control>().expr1
+                                                              : delay->as<DelayControl>().expr;
+        EvalContext context(body);
+        return expr.eval(context).integer().as<int>().value();
+    };
+    CHECK(delayOf("a") == 3);
+    CHECK(delayOf("b") == 3);
+    CHECK(delayOf("c") == 5);
+    CHECK(delayOf("d") == -1);
 }
 
 TEST_CASE("User defined nettypes") {

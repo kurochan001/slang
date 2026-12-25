@@ -532,6 +532,10 @@ const TimingControl* NetSymbol::getDelay() const {
             return *delay;
         }
     }
+    else if (parent.kind == SyntaxKind::UserDefinedNetDeclaration) {
+        delay = &TimingControl::bind(*parent.as<UserDefinedNetDeclarationSyntax>().delay, context);
+        return *delay;
+    }
     else if (parent.kind == SyntaxKind::DataDeclaration) {
         auto type = parent.as<DataDeclarationSyntax>().type;
         if (type->kind == SyntaxKind::NamedType) {
