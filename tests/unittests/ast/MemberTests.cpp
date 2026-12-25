@@ -259,6 +259,31 @@ endmodule
         CHECK(d.code == diag::StrengthOnVar);
 }
 
+TEST_CASE("Strengths and delays on assignments to members of structure nets") {
+    auto tree = SyntaxTree::fromText(R"(
+module m;
+    typedef struct { logic [1:0] a; logic b; } u_t;
+    logic e;
+    wire struct packed { logic a; logic b; } p;
+    wire u_t u, ua[2];
+    u_t v;
+    assign (weak1, pull0) p.a = e;
+    assign (weak1, pull0) #(1, 2) u.b = e;
+    assign (weak1, pull0) #(1, 2, 3) ua[1].a[0] = e;
+    assign (weak1, pull0) v.b = e;
+    assign #(1, 2) v.a[0] = e;
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() == 2);
+    CHECK(diags[0].code == diag::StrengthOnVar);
+    CHECK(diags[1].code == diag::Delay3OnVar);
+}
+
 TEST_CASE("Multi-value delays on assignments to user-defined nettype nets") {
     auto tree = SyntaxTree::fromText(R"(
 typedef struct { real r; logic b; } S;

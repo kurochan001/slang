@@ -511,7 +511,8 @@ const TimingControl* ContinuousAssignSymbol::getDelay() const {
                 bool anyVars = false;
                 bool anyUDNT = false;
                 left.visitSymbolReferences([&](const Expression&, const Symbol& sym) {
-                    if (VariableSymbol::isKind(sym.kind))
+                    // A member is as its whole is, a net or a variable.
+                    if (VariableSymbol::isKind(sym.kind) && sym.kind != SymbolKind::Field)
                         anyVars = true;
                     else if (sym.kind == SymbolKind::Net &&
                              sym.as<NetSymbol>().netType.netKind == NetType::UserDefined)
@@ -549,7 +550,8 @@ std::pair<std::optional<DriveStrength>, std::optional<DriveStrength>> Continuous
 
             bool anyVars = false;
             left.visitSymbolReferences([&](const Expression&, const Symbol& sym) {
-                if (VariableSymbol::isKind(sym.kind))
+                // A member is as its whole is, a net or a variable.
+                if (VariableSymbol::isKind(sym.kind) && sym.kind != SymbolKind::Field)
                     anyVars = true;
             });
 
