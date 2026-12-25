@@ -2885,6 +2885,39 @@ endmodule
     CHECK(diags[4].code == diag::AssociativeWildcardNotAllowed);
 }
 
+TEST_CASE("Array methods that return arrays of a wildcard associative array") {
+    auto tree = SyntaxTree::fromText(R"(
+module m;
+    int wa[*];
+    int aa[int];
+    int q[$];
+    int n;
+    initial begin
+        q = wa.find() with (item > 0);
+        q = wa.find_first() with (item > 0);
+        q = wa.find_last() with (item > 0);
+        q = wa.min();
+        q = wa.max();
+        q = wa.unique();
+        wa = wa.map() with (item + 1);
+        n = wa.sum() + wa.num();
+        q = aa.find() with (item > 0);
+        q = aa.min();
+        q = aa.unique();
+        aa = aa.map() with (item + 1);
+    end
+endmodule
+)");
+
+    Compilation compilation(optionsFor(LanguageVersion::v1800_2023));
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() == 7);
+    for (auto& diag : diags)
+        CHECK(diag.code == diag::AssociativeWildcardNotAllowed);
+}
+
 TEST_CASE("Array method eval null paths") {
     auto tree = SyntaxTree::fromText(R"(
 module m;

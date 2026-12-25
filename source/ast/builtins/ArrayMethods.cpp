@@ -325,6 +325,17 @@ public:
     }
 };
 
+// An associative array with a wildcard index type has no method that returns an
+// array of its values (7.8.1).
+static bool checkArrayResult(const ASTContext& context, const Type& arrayType, SourceRange range,
+                             std::string_view name) {
+    if (!arrayType.isAssociativeArray() || arrayType.getAssociativeIndexType())
+        return true;
+
+    context.addDiag(diag::AssociativeWildcardNotAllowed, range) << name;
+    return false;
+}
+
 class ArrayLocatorMethod : public SystemSubroutine {
 public:
     enum Mode { All, First, Last } mode;
@@ -361,6 +372,9 @@ public:
             }
             return *comp.emplace<QueueType>(comp.getIntType(), 0u);
         }
+
+        if (!checkArrayResult(context, *arrayType, range, name))
+            return comp.getErrorType();
 
         return *comp.emplace<QueueType>(*arrayType->getArrayElementType(), 0u);
     }
@@ -466,6 +480,9 @@ public:
             return comp.getErrorType();
         }
 
+        if (!checkArrayResult(context, *args[0]->type, range, name))
+            return comp.getErrorType();
+
         return *comp.emplace<QueueType>(*elemType, 0u);
     }
 
@@ -558,6 +575,9 @@ public:
             }
             return *comp.emplace<QueueType>(comp.getIntType(), 0u);
         }
+
+        if (!checkArrayResult(context, *arrayType, range, name))
+            return comp.getErrorType();
 
         return *comp.emplace<QueueType>(*arrayType->getArrayElementType(), 0u);
     }
@@ -1138,6 +1158,9 @@ public:
             context.addDiag(diag::WrongLanguageVersion, range) << toString(languageVersion);
 
         auto& arrayType = args[0]->type->getCanonicalType();
+        if (!checkArrayResult(context, arrayType, range, name))
+            return comp.getErrorType();
+
         auto& elemType = *iterExpr->type;
         switch (arrayType.kind) {
             case SymbolKind::FixedSizeUnpackedArrayType: {
