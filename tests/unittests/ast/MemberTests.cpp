@@ -292,10 +292,21 @@ endmodule
 TEST_CASE("Delays in declarations of user-defined nettype nets") {
     auto tree = SyntaxTree::fromText(R"(
 nettype logic [3:0] nt;
+package p;
+    parameter w = 7;
+endpackage
+primitive buffer(output o, input i);
+    table 0 : 0; 1 : 1; endtable
+endprimitive
 module top;
     nt #3 a = 4'd1, b;
     nt #(5) c;
     nt d;
+    nt #4 e [2:0], f;
+    nt #p::w g [1:0][2] = '{default: 4'd2};
+    nt #p::w h;
+    wire [1:0] x;
+    buffer #2 u [1:0] (x, 2'b01);
 endmodule
 )");
 
@@ -317,6 +328,12 @@ endmodule
     CHECK(delayOf("b") == 3);
     CHECK(delayOf("c") == 5);
     CHECK(delayOf("d") == -1);
+    CHECK(delayOf("e") == 4);
+    CHECK(delayOf("f") == 4);
+    CHECK(delayOf("g") == 7);
+    CHECK(delayOf("h") == 7);
+    CHECK(body.find<NetSymbol>("e").getType().getBitstreamWidth() == 12);
+    CHECK(body.find<NetSymbol>("g").getType().getBitstreamWidth() == 16);
 }
 
 TEST_CASE("User defined nettypes") {

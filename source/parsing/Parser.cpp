@@ -1282,7 +1282,7 @@ bool Parser::isNetDeclaration() {
             break;
         case TokenKind::Identifier:
         case TokenKind::UnitSystemName:
-            if (peek(index).kind == TokenKind::Colon) {
+            if (peek(index).kind == TokenKind::DoubleColon) {
                 if (peek(++index).kind != TokenKind::Identifier)
                     return false;
                 index++;
@@ -1293,6 +1293,10 @@ bool Parser::isNetDeclaration() {
     }
 
     if (peek(index++).kind != TokenKind::Identifier)
+        return false;
+
+    // The first net can have unpacked dimensions, as an instance can.
+    if (!scanDimensionList(index))
         return false;
 
     TokenKind kind = peek(index).kind;
