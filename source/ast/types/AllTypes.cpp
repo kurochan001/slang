@@ -145,6 +145,14 @@ ConstantRange IntegralType::getBitVectorRange() const {
     if (kind == SymbolKind::PackedArrayType)
         return as<PackedArrayType>().range;
 
+    // An enum in an expression has its base type [6.19.4], and so the bounds
+    // that the base type declares.
+    if (kind == SymbolKind::EnumType) {
+        auto& baseType = as<EnumType>().baseType;
+        if (baseType.isIntegral())
+            return baseType.getFixedRange();
+    }
+
     return {int32_t(bitWidth - 1), 0};
 }
 

@@ -5926,3 +5926,53 @@ endmodule
     CHECK(op.kind == ExpressionKind::BinaryOp);
     CHECK(op.type->toString() == "shortreal");
 }
+
+TEST_CASE("Selects of an enum use the range of its base type") {
+    auto tree = SyntaxTree::fromText(R"(
+module m;
+    typedef enum logic [7:4] {A = 4'b0011, B = 4'b1100} down_t;
+    typedef enum logic [0:3] {C = 4'b0110} up_t;
+    typedef enum {D, E} int_t;
+
+    localparam down_t d = B;
+    localparam up_t u = C;
+    localparam logic [1:0] p1 = d[7:6];
+    localparam logic p2 = d[4];
+    localparam logic [0:1] p3 = u[0:1];
+    localparam int left = $left(d), right = $right(u), wide = $left(int_t);
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+    NO_COMPILATION_ERRORS;
+
+    auto& body = compilation.getRoot().topInstances[0]->body;
+    auto value = [&](std::string_view name) {
+        return body.find<ParameterSymbol>(name).getValue().integer();
+    };
+    CHECK(value("p1") == 3);
+    CHECK(value("p2") == 0);
+    CHECK(value("p3") == 1);
+    CHECK(value("left") == 7);
+    CHECK(value("right") == 3);
+    CHECK(value("wide") == 31);
+}
+
+TEST_CASE("Selects of an enum outside the range of its base type") {
+    auto tree = SyntaxTree::fromText(R"(
+module m;
+    typedef enum logic [7:4] {A, B} down_t;
+    down_t d;
+    logic l;
+    initial l = d[3];
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() == 1);
+    CHECK(diags[0].code == diag::IndexOOB);
+}
