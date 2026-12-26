@@ -357,6 +357,8 @@ ExpressionSyntax& Parser::parsePrimaryExpression(bitmask<ExpressionOptions> opti
                 bitmask<NameOptions> nameOptions = NameOptions::ExpectingExpression;
                 if (options.has(ExpressionOptions::SequenceExpr))
                     nameOptions |= NameOptions::SequenceExpr;
+                if (options.has(ExpressionOptions::DelayCanFollow))
+                    nameOptions |= NameOptions::DelayCanFollow;
 
                 // parseName() will insert a missing identifier token for the error case
                 auto& name = parseName(nameOptions);
@@ -1377,7 +1379,8 @@ TimingControlSyntax* Parser::parseTimingControl(bool inAssertion) {
                 return &factory.oneStepDelay(hash, consume());
 
             auto& delay = parsePrimaryExpression(ExpressionOptions::DisallowVectors |
-                                                 ExpressionOptions::DisallowPatterns);
+                                                 ExpressionOptions::DisallowPatterns |
+                                                 ExpressionOptions::DelayCanFollow);
             if (!isValidDelayExpr(delay.kind))
                 addDiag(diag::InvalidDelayValue, delay.sourceRange());
 
@@ -1385,7 +1388,8 @@ TimingControlSyntax* Parser::parseTimingControl(bool inAssertion) {
         }
         case TokenKind::DoubleHash: {
             auto hash = consume();
-            auto& delay = parsePrimaryExpression(ExpressionOptions::DisallowPatterns);
+            auto& delay = parsePrimaryExpression(ExpressionOptions::DisallowPatterns |
+                                                 ExpressionOptions::DelayCanFollow);
             if (!isValidCycleDelay(delay.kind))
                 addDiag(diag::InvalidDelayValue, delay.sourceRange());
 

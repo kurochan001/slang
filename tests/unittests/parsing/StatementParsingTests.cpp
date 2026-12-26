@@ -429,3 +429,30 @@ TEST_CASE("Event expression iff after parenthesized operand -- GH #2143") {
     REQUIRE(expr->kind == SyntaxKind::BinaryEventExpression);
     checkIff(expr->as<BinaryEventExpressionSyntax>().left, "((a) & c)");
 }
+
+TEST_CASE("A delay after a delay by a name") {
+    auto& text = R"(
+class C #(int W = 1);
+    localparam int L = W;
+endclass
+
+package p;
+    parameter int D = 2;
+endpackage
+
+module m;
+    parameter int D = 2;
+    event e;
+    initial #D #3 $display(1);
+    initial #D #(3) $display(1);
+    initial #p::D #3 $display(1);
+    initial #(D) #D #D;
+    initial @e #3 $display(1);
+    initial #C#(4)::L #3 $display(1);
+    always #D @e;
+endmodule
+)";
+
+    parseCompilationUnit(text);
+    CHECK_DIAGNOSTICS_EMPTY;
+}

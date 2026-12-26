@@ -69,9 +69,14 @@ enum class ExpressionOptions {
 
     /// This expression is the top level of a statement, so the right-hand side
     /// of a (non-nested) blocking assignment is allowed to be a 'new' expression.
-    AssignmentStatementContext = 1 << 11
+    AssignmentStatementContext = 1 << 11,
+
+    /// This expression is the value of a delay, which another delay can follow, so
+    /// a hash belongs to a name in it only when a scope operator comes after its
+    /// parameter assignment.
+    DelayCanFollow = 1 << 12
 };
-SLANG_BITMASK(ExpressionOptions, AssignmentStatementContext)
+SLANG_BITMASK(ExpressionOptions, DelayCanFollow)
 
 /// Various options for parsing names.
 enum class NameOptions {
