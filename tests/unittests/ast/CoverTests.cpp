@@ -7,6 +7,7 @@
 #include "slang/ast/symbols/CompilationUnitSymbols.h"
 #include "slang/ast/symbols/CoverSymbols.h"
 #include "slang/ast/symbols/InstanceSymbols.h"
+#include "slang/ast/types/AllTypes.h"
 
 TEST_CASE("Covergroup data type") {
     auto tree = SyntaxTree::fromText(R"(
@@ -1928,4 +1929,32 @@ endmodule
     CHECK(diags[1].code == diag::CoverOptionImmutable);
     CHECK(diags[2].code == diag::CoverOptionStructImmutable);
     CHECK(diags[3].code == diag::CoverOptionStructImmutable);
+}
+
+TEST_CASE("Width of the value type of a cross") {
+    auto tree = SyntaxTree::fromText(R"(
+module m;
+    logic [2:0] a;
+    bit [4:0] b;
+    covergroup cg;
+        coverpoint a;
+        coverpoint b;
+        x: cross a, b {
+            function int width();
+                return $bits(CrossValType);
+            endfunction
+            ignore_bins none = x with ($bits(CrossValType) != 8);
+        }
+    endgroup
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+    NO_COMPILATION_ERRORS;
+
+    auto& cg = compilation.getRoot().topInstances[0]->body.find<CovergroupType>("cg");
+    auto& cross = cg.getBody().find<CoverCrossSymbol>("x");
+    auto& body = cross.membersOfType<CoverCrossBodySymbol>().front();
+    CHECK(body.find<TypeAliasType>("CrossValType").getBitstreamWidth() == 8);
 }

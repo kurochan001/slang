@@ -110,6 +110,7 @@ void StructBuilder::addField(std::string_view name, const Type& fieldType,
 
     currBitOffset += fieldType.getSelectableWidth();
     type.selectableWidth = currBitOffset;
+    type.bitstreamWidth += fieldType.getBitstreamWidth();
 }
 
 UnpackedStructType& StructBuilder::finish() {
