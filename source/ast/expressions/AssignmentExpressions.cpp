@@ -1373,6 +1373,15 @@ static const Expression* matchElementValue(
     return nullptr;
 }
 
+static bool isUntypedPattern(const ExpressionSyntax& syntax) {
+    auto expr = &syntax;
+    while (expr->kind == SyntaxKind::ParenthesizedExpression)
+        expr = expr->as<ParenthesizedExpressionSyntax>().expression;
+
+    return expr->kind == SyntaxKind::AssignmentPatternExpression &&
+           !expr->as<AssignmentPatternExpressionSyntax>().type;
+}
+
 static void bindDefaultSetter(const ASTContext& context, const AssignmentPatternItemSyntax& item,
                               const Expression*& defaultSetter, bool& bad) {
     if (defaultSetter) {
@@ -1383,12 +1392,7 @@ static void bindDefaultSetter(const ASTContext& context, const AssignmentPattern
     // Special case for default setters that are themselves assignment patterns.
     // There is no assignment-like context here, and self-determined binding won't
     // work since assignment patterns need a target type.
-    auto expr = item.expr;
-    while (expr->kind == SyntaxKind::ParenthesizedExpression)
-        expr = expr->as<ParenthesizedExpressionSyntax>().expression;
-
-    if (expr->kind == SyntaxKind::AssignmentPatternExpression &&
-        !expr->as<AssignmentPatternExpressionSyntax>().type) {
+    if (isUntypedPattern(*item.expr)) {
         defaultSetter = &Expression::bindRValue(context.getCompilation().getErrorType(), *item.expr,
                                                 {}, context);
     }
@@ -1773,8 +1777,18 @@ Expression& StructuredAssignmentPatternExpression::forAssociativeArray(
     // If there is a default setter expression, translate it to the target type
     // of the array, and store that in case we need it to do constant evaluation.
     if (defaultSetter) {
-        auto matched = matchElementValue(context, elementType, nullptr, type, syntax, {},
-                                         defaultSetter);
+        // The default is the value that a read of an entry that doesn't exist yields
+        // [7.9.11], so a pattern stands for a whole element, as it does after an index.
+        const Expression* matched;
+        if (isUntypedPattern(*defaultSetter->syntax)) {
+            matched = &bindRValue(elementType, *defaultSetter->syntax, {}, context);
+            bad |= matched->bad();
+        }
+        else {
+            matched = matchElementValue(context, elementType, nullptr, type, syntax, {},
+                                        defaultSetter);
+        }
+
         if (!matched)
             bad = true;
         else

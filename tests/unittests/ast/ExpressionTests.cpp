@@ -5976,3 +5976,44 @@ endmodule
     REQUIRE(diags.size() == 1);
     CHECK(diags[0].code == diag::IndexOOB);
 }
+
+TEST_CASE("Patterns as the default of an associative array") {
+    auto tree = SyntaxTree::fromText(R"(
+module m;
+    typedef struct { int a; int b; } pair_t;
+    pair_t p[int] = '{5: '{1, 2}, default: '{7, 8}};
+    pair_t q[string] = '{default: '{a: 1, default: 2}};
+    int r[int][2] = '{default: ('{3, 4})};
+    int s[int][$] = '{default: '{3, 4, 5}};
+    pair_t t[int] = '{default: 3};
+    pair_t u[int] = '{default: pair_t'{1, 2}};
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+    NO_COMPILATION_ERRORS;
+}
+
+TEST_CASE("Patterns as the default of an associative array -- errors") {
+    auto tree = SyntaxTree::fromText(R"(
+module m;
+    typedef struct { int a; int b; } pair_t;
+    pair_t p[int] = '{default: '{7, 8, 9}};
+    pair_t q[1] = '{default: '{7, 8}};
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    size_t wrongNumber = 0;
+    for (auto& diag : diags) {
+        if (diag.code == diag::WrongNumberAssignmentPatterns)
+            wrongNumber++;
+        else
+            CHECK(diag.code == diag::ConstantConversion);
+    }
+    CHECK(wrongNumber == 2);
+}
