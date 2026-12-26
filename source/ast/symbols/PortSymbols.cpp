@@ -1556,7 +1556,17 @@ const Type& PortSymbol::getType() const {
             auto& prs = syntax->as<PortReferenceSyntax>();
             if (auto select = prs.select) {
                 context.addTemporaryEnums(*select);
-                internalExpr = &Expression::bindSelector(valExpr, *select, context);
+                auto selected = &Expression::bindSelector(valExpr, *select, context);
+
+                // A constant select can have several bit-selects before its
+                // last bit-select or part-select [A.8.4].
+                for (auto next : prs.moreSelects) {
+                    context.addTemporaryEnums(*next);
+                    selected = &Expression::bindSelector(const_cast<Expression&>(*selected), *next,
+                                                         context);
+                }
+
+                internalExpr = selected;
                 type = internalExpr->type;
 
                 if (direction == ArgumentDirection::In || direction == ArgumentDirection::InOut) {

@@ -2669,3 +2669,54 @@ endmodule
     CHECK(parts("top.o3") == "none all");
     CHECK(parts("top.io1") == "[2:1] [0:0]");
 }
+
+TEST_CASE("Port references with several selects") {
+    auto tree = SyntaxTree::fromText(R"(
+module leaf(.one(m[1][3]), .two(m[0][2:1]), .three({m[0][0], m[1][0]}));
+    input [1:0][3:0] m;
+endmodule
+
+module ordered(m[1][3], m[0][2:1], {m[0][0], m[1][0]});
+    input [1:0][3:0] m;
+endmodule
+
+module top;
+    logic a;
+    logic [1:0] b, c;
+    leaf l(.one(a), .two(b), .three(c));
+    ordered o(a, b, c);
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+    NO_COMPILATION_ERRORS;
+
+    auto& leaf = compilation.getRoot().find<InstanceSymbol>("top").body.find<InstanceSymbol>("l");
+    auto ports = leaf.body.getPortList();
+    REQUIRE(ports.size() == 3);
+    CHECK(ports[0]->as<PortSymbol>().getType().getBitWidth() == 1);
+    CHECK(ports[1]->as<PortSymbol>().getType().getBitWidth() == 2);
+    CHECK(ports[2]->as<MultiPortSymbol>().getType().getBitWidth() == 2);
+
+    auto& ordered = compilation.getRoot().find<InstanceSymbol>("top").body.find<InstanceSymbol>(
+        "o");
+    CHECK(ordered.body.getPortList().size() == 3);
+}
+
+TEST_CASE("Port references with several selects -- errors") {
+    auto tree = SyntaxTree::fromText(R"(
+module leaf(.one(m[1][4]), .two(m[1][2][0]), .three(m[1:0][0]));
+    input [1:0][3:0] m;
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() == 3);
+    CHECK(diags[0].code == diag::IndexOOB);
+    CHECK(diags[1].code == diag::CannotIndexScalar);
+    CHECK(diags[2].code == diag::SelectAfterRangeSelect);
+}

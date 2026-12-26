@@ -176,7 +176,11 @@ PortReferenceSyntax& Parser::parsePortReference() {
     if (peek(TokenKind::OpenBracket))
         select = &parseElementSelect();
 
-    return factory.portReference(name, select);
+    SmallVector<ElementSelectSyntax*> moreSelects;
+    while (peek(TokenKind::OpenBracket))
+        moreSelects.push_back(&parseElementSelect());
+
+    return factory.portReference(name, select, {alloc, moreSelects});
 }
 
 PortExpressionSyntax& Parser::parsePortExpression() {
@@ -367,8 +371,9 @@ bool Parser::isNonAnsiPort() {
     // this might be a port name or the start of a data type
     // scan over a potential select expressions to find out
     uint32_t index = 1;
-    kind = peek(index++).kind;
-    if (kind == TokenKind::OpenBracket) {
+    kind = peek(index).kind;
+    while (kind == TokenKind::OpenBracket) {
+        index++;
         if (!scanTypePart<isNotInPortReference>(index, TokenKind::OpenBracket,
                                                 TokenKind::CloseBracket)) {
             return false;

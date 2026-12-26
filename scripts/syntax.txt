@@ -1074,6 +1074,7 @@ empty
 PortReference base=PortExpression
 token name
 ElementSelect? select
+list<ElementSelect> moreSelects
 
 PortConcatenation base=PortExpression
 token openBrace
