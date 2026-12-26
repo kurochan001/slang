@@ -228,8 +228,13 @@ enum class SLANG_EXPORT ASTFlags : uint64_t {
 
     /// AST binding is for the condition of an immediate or deferred assertion.
     ImmediateAssertionCond = 1ull << 51,
+
+    /// AST binding is for the target of a procedural continuous assignment, which can
+    /// be reached through a virtual interface [25.9]. Automatic variables and parts of
+    /// dynamic variables aren't diagnosed while binding, but once the target is known.
+    ProceduralTarget = 1ull << 52,
 };
-SLANG_BITMASK(ASTFlags, ImmediateAssertionCond)
+SLANG_BITMASK(ASTFlags, ProceduralTarget)
 
 /// Various flags that can be applied to a constant expression evaluation.
 enum class SLANG_EXPORT EvalFlags : uint8_t {

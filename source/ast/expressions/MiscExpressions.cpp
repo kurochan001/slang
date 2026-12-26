@@ -99,6 +99,8 @@ Expression& ValueExpressionBase::fromSymbol(const ASTContext& context, const Sym
     bool isUnbounded = false;
     auto& comp = context.getCompilation();
     auto flags = context.flags;
+    if (flags.has(ASTFlags::ProceduralTarget))
+        flags &= ~ASTFlags::NonProcedural;
 
     if (VariableSymbol::isKind(symbol.kind) &&
         symbol.as<VariableSymbol>().lifetime == VariableLifetime::Automatic) {

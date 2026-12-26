@@ -240,7 +240,8 @@ Expression& ElementSelectExpression::fromSyntax(Compilation& compilation, Expres
             }
         }
     }
-    else if (context.flags.has(ASTFlags::NonProcedural) && !valueType.isUntypedType()) {
+    else if (context.flags.has(ASTFlags::NonProcedural) &&
+             !context.flags.has(ASTFlags::ProceduralTarget) && !valueType.isUntypedType()) {
         context.addDiag(diag::DynamicNotProcedural, fullRange);
     }
 
@@ -739,7 +740,8 @@ Expression& RangeSelectExpression::fromSyntax(Compilation& comp, Expression& val
     // Selects of vectored nets are disallowed.
     checkForVectoredSelect(value, fullRange, context);
 
-    if (!valueType.hasFixedRange() && context.flags.has(ASTFlags::NonProcedural)) {
+    if (!valueType.hasFixedRange() && context.flags.has(ASTFlags::NonProcedural) &&
+        !context.flags.has(ASTFlags::ProceduralTarget)) {
         context.addDiag(diag::DynamicNotProcedural, fullRange);
     }
 
@@ -1257,8 +1259,10 @@ Expression& MemberAccessExpression::fromSelector(
     }
 
     auto warnIfNotProcedural = [&] {
-        if (context.flags.has(ASTFlags::NonProcedural))
+        if (context.flags.has(ASTFlags::NonProcedural) &&
+            !context.flags.has(ASTFlags::ProceduralTarget)) {
             context.addDiag(diag::DynamicNotProcedural, range);
+        }
     };
     auto errorIfAssertion = [&] {
         if (context.flags.has(ASTFlags::AssertionExpr)) {

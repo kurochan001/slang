@@ -16,6 +16,7 @@
 #include "slang/ast/symbols/MemberSymbols.h"
 #include "slang/diagnostics/ConstEvalDiags.h"
 #include "slang/diagnostics/DeclarationsDiags.h"
+#include "slang/diagnostics/ExpressionsDiags.h"
 #include "slang/diagnostics/StatementsDiags.h"
 #include "slang/syntax/AllSyntax.h"
 
@@ -682,13 +683,70 @@ static bool hasVariablesOfItsOwn(const Expression& value) {
            sym->as<ClassPropertySymbol>().lifetime == VariableLifetime::Static;
 }
 
+// A component of an interface that a virtual interface refers to [25.9].
+static bool isInterfaceComponent(const Expression& expr) {
+    return expr.kind == ExpressionKind::MemberAccess &&
+           expr.as<MemberAccessExpression>().value().type->isVirtualInterface();
+}
+
+// Automatic variables and parts of dynamic variables can't be the target of a procedural
+// continuous assignment [6.21]. The way to a component of an interface through a virtual
+// interface is only followed when the statement executes, so nothing below such a
+// component is checked.
+static bool checkTargetLifetime(const Expression& target, const ASTContext& context) {
+    bool ok = true;
+    auto dynamicSelect = [&](auto& visitor, const auto& expr) {
+        auto& type = *expr.value().type;
+        if (!type.isError() && !type.hasFixedRange() && !type.isUntypedType())
+            context.addDiag(diag::DynamicNotProcedural, expr.sourceRange);
+        visitor.visitDefault(expr);
+    };
+
+    target.visit(makeVisitor(
+        [&](auto&, const NamedValueExpression& expr) {
+            auto var = expr.symbol.as_if<VariableSymbol>();
+            if (var && var->lifetime == VariableLifetime::Automatic &&
+                var->kind != SymbolKind::ClassProperty &&
+                !var->flags.has(VariableFlags::RefStatic)) {
+                context.addDiag(diag::AutoFromNonProcedural, expr.sourceRange) << var->name;
+                ok = false;
+            }
+        },
+        [&](auto& visitor, const MemberAccessExpression& expr) {
+            if (isInterfaceComponent(expr))
+                return;
+            if (auto prop = expr.member.as_if<ClassPropertySymbol>();
+                prop && prop->lifetime == VariableLifetime::Automatic) {
+                context.addDiag(diag::DynamicNotProcedural, expr.sourceRange);
+            }
+            visitor.visitDefault(expr);
+        },
+        [&](auto& visitor, const ElementSelectExpression& expr) { dynamicSelect(visitor, expr); },
+        [&](auto& visitor, const RangeSelectExpression& expr) { dynamicSelect(visitor, expr); }));
+    return ok;
+}
+
+// The port of a modport is another name for what it connects to in the interface [25.5].
+static const Expression* getModportConnection(const Symbol& symbol) {
+    auto port = symbol.as_if<ModportPortSymbol>();
+    return port ? port->getConnectionExpr() : nullptr;
+}
+
+static bool isValidAssignLVal(const Expression& expr);
+
+static bool isValidAssignLVal(const Symbol& symbol) {
+    if (auto connection = getModportConnection(symbol))
+        return isValidAssignLVal(*connection);
+    return VariableSymbol::isKind(symbol.kind);
+}
+
 static bool isValidAssignLVal(const Expression& expr) {
     switch (expr.kind) {
         case ExpressionKind::NamedValue:
         case ExpressionKind::HierarchicalValue:
         case ExpressionKind::Assignment:
             if (auto sym = expr.getSymbolReference())
-                return VariableSymbol::isKind(sym->kind);
+                return isValidAssignLVal(*sym);
             return false;
         case ExpressionKind::Concatenation:
             for (auto op : expr.as<ConcatenationExpression>().operands()) {
@@ -697,8 +755,10 @@ static bool isValidAssignLVal(const Expression& expr) {
             }
             return true;
         case ExpressionKind::MemberAccess: {
-            auto& value = expr.as<MemberAccessExpression>().value();
-            return hasVariablesOfItsOwn(value) && isValidAssignLVal(value);
+            auto& access = expr.as<MemberAccessExpression>();
+            if (isInterfaceComponent(expr))
+                return isValidAssignLVal(access.member);
+            return hasVariablesOfItsOwn(access.value()) && isValidAssignLVal(access.value());
         }
         case ExpressionKind::ElementSelect: {
             auto& value = expr.as<ElementSelectExpression>().value();
@@ -716,16 +776,27 @@ static bool isValidAssignLVal(const Expression& expr) {
 // diagnosed here. That doesn't leave the statement unusable, so the statement is kept.
 static bool isValidForceLVal(const Expression& expr, const ASTContext& context,
                              const Expression* select) {
+    auto checkSymbol = [&](const Symbol& symbol) {
+        if (auto connection = getModportConnection(symbol))
+            return isValidForceLVal(*connection, context, select);
+
+        if (select && VariableSymbol::isKind(symbol.kind))
+            context.addDiag(diag::BadProceduralForce, select->sourceRange);
+        return true;
+    };
+
     switch (expr.kind) {
         case ExpressionKind::NamedValue:
         case ExpressionKind::HierarchicalValue:
-            if (auto sym = expr.getSymbolReference()) {
-                if (select && VariableSymbol::isKind(sym->kind))
-                    context.addDiag(diag::BadProceduralForce, select->sourceRange);
-            }
+            if (auto sym = expr.getSymbolReference())
+                return checkSymbol(*sym);
             return true;
         case ExpressionKind::MemberAccess: {
-            auto& value = expr.as<MemberAccessExpression>().value();
+            auto& access = expr.as<MemberAccessExpression>();
+            if (isInterfaceComponent(expr))
+                return checkSymbol(access.member);
+
+            auto& value = access.value();
             if (!select && !hasVariablesOfItsOwn(value))
                 select = &expr;
             return isValidForceLVal(value, context, select);
@@ -761,7 +832,8 @@ Statement& ProceduralAssignStatement::fromSyntax(Compilation& compilation,
                                                  const ASTContext& context) {
     bool isForce = syntax.keyword.kind == TokenKind::ForceKeyword;
     auto& assign = Expression::bind(*syntax.expr, context,
-                                    ASTFlags::NonProcedural | ASTFlags::AssignmentAllowed);
+                                    ASTFlags::NonProcedural | ASTFlags::AssignmentAllowed |
+                                        ASTFlags::ProceduralTarget);
     auto result = compilation.emplace<ProceduralAssignStatement>(assign, isForce,
                                                                  syntax.sourceRange());
     if (assign.bad())
@@ -769,6 +841,9 @@ Statement& ProceduralAssignStatement::fromSyntax(Compilation& compilation,
 
     if (assign.kind == ExpressionKind::Assignment) {
         auto& lval = assign.as<AssignmentExpression>().left();
+        if (!checkTargetLifetime(lval, context))
+            return badStmt(compilation, result);
+
         if (isForce) {
             if (!isValidForceLVal(lval, context, nullptr)) {
                 context.addDiag(diag::BadProceduralForce, lval.sourceRange);
@@ -799,13 +874,13 @@ void ProceduralAssignStatement::serializeTo(ASTSerializer& serializer) const {
 Statement& ProceduralDeassignStatement::fromSyntax(Compilation& compilation,
                                                    const ProceduralDeassignStatementSyntax& syntax,
                                                    const ASTContext& context) {
-    auto ctx = context.resetFlags(ASTFlags::NonProcedural);
+    auto ctx = context.resetFlags(ASTFlags::NonProcedural | ASTFlags::ProceduralTarget);
     auto& lvalue = Expression::bind(*syntax.variable, ctx);
 
     bool isRelease = syntax.keyword.kind == TokenKind::ReleaseKeyword;
     auto result = compilation.emplace<ProceduralDeassignStatement>(lvalue, isRelease,
                                                                    syntax.sourceRange());
-    if (lvalue.bad() || !lvalue.requireLValue(ctx))
+    if (lvalue.bad() || !checkTargetLifetime(lvalue, context) || !lvalue.requireLValue(ctx))
         return badStmt(compilation, result);
 
     if (isRelease) {

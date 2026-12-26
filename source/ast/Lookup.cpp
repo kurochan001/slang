@@ -1743,8 +1743,10 @@ void Lookup::selectChild(const Type& virtualInterface, SourceRange range,
         }
     }
 
-    if (context.flags.has(ASTFlags::NonProcedural))
+    if (context.flags.has(ASTFlags::NonProcedural) &&
+        !context.flags.has(ASTFlags::ProceduralTarget)) {
         context.addDiag(diag::DynamicNotProcedural, range);
+    }
 
     auto& vit = virtualInterface.getCanonicalType().as<VirtualInterfaceType>();
     if (vit.modport)

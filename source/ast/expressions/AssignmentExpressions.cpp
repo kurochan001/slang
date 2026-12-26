@@ -292,7 +292,11 @@ Expression* Expression::tryConnectPortArray(const ASTContext& context, const Typ
 
 Expression& AssignmentExpression::fromSyntax(Compilation& compilation,
                                              const BinaryExpressionSyntax& syntax,
-                                             const ASTContext& context) {
+                                             const ASTContext& leftContext) {
+    // Only the left hand side is the target of a procedural continuous assignment.
+    ASTContext context = leftContext;
+    context.flags &= ~ASTFlags::ProceduralTarget;
+
     bitmask<AssignFlags> assignFlags;
     bool isNonBlocking = syntax.kind == SyntaxKind::NonblockingAssignmentExpression;
     if (isNonBlocking)
@@ -371,7 +375,8 @@ Expression& AssignmentExpression::fromSyntax(Compilation& compilation,
         }
     }
 
-    auto& lhs = selfDetermined(compilation, *syntax.left, context, extraFlags | ASTFlags::LValue);
+    auto& lhs = selfDetermined(compilation, *syntax.left, leftContext,
+                               extraFlags | ASTFlags::LValue);
 
     Expression* rhs = nullptr;
     if (lhs.type->isVirtualInterfaceOrArray())

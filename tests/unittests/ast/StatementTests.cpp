@@ -3792,3 +3792,111 @@ endmodule
     CHECK(diags[0].code == diag::NonstandardNullEdge);
     CHECK(diags[1].code == diag::NonstandardNullEdge);
 }
+
+TEST_CASE("Force and release through a virtual interface") {
+    auto tree = SyntaxTree::fromText(R"(
+interface bus;
+    logic [7:0] data;
+    logic [7:0] mem [4];
+    struct { int x; } s;
+    wire [3:0] net;
+    modport mp(input data, output net);
+    modport view(ref data, ref mem, output net, output .low(data));
+endinterface
+
+module below(bus.view p);
+    initial begin
+        assign p.data = 1;
+        deassign p.data;
+        assign p.low = 1;
+        force p.mem[1] = 1;
+        force p.net[1] = 1;
+    end
+endmodule
+
+class C;
+    virtual bus v;
+    virtual bus.view m;
+    virtual bus list[$];
+    function void f(virtual bus arg);
+        virtual bus local_v = v;
+        int i = 1;
+        force v.data = 8'hbe;
+        force arg.data = 1;
+        force local_v.mem[1] = 1;
+        force list[i].s.x = 1;
+        assign v.data = 1;
+        deassign v.data;
+        release this.v.data;
+        release arg.net;
+        force arg.net[2] = 1;
+        force {v.data, arg.mem[0]} = 1;
+        assign m.data = 1;
+        deassign m.data;
+        force m.mem[1] = 1;
+        release m.net[1];
+    endfunction
+endclass
+
+module m;
+    bus a();
+    below u(a);
+    virtual bus v = a;
+    initial begin
+        force v.data = 8'hbe;
+        release v.data;
+    end
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+    NO_COMPILATION_ERRORS;
+}
+
+TEST_CASE("Force and release through a virtual interface -- errors") {
+    auto tree = SyntaxTree::fromText(R"(
+interface bus;
+    logic [7:0] data;
+    wire net;
+    modport view(ref data, output net);
+endinterface
+
+class C;
+    int x;
+endclass
+
+module m;
+    bus a();
+    virtual bus v = a;
+    virtual bus.view p = a;
+    C c = new;
+    logic [7:0] w;
+    initial begin
+        automatic int i;
+        automatic logic [7:0] l;
+        force v.data[0] = 1;
+        force w = v.data;
+        force l = 1;
+        release l;
+        force c.x = 1;
+        force p.data[0] = 1;
+        assign p.net = 1;
+    end
+    assign v.data = 1;
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    auto count = [&](DiagCode code) {
+        return std::ranges::count_if(diags, [&](auto& diag) { return diag.code == code; });
+    };
+    CHECK(count(diag::BadProceduralForce) == 3); // the two selects, and the property
+    CHECK(count(diag::BadProceduralAssign) == 1);
+    CHECK(count(diag::AutoFromNonProcedural) == 2);
+    CHECK(count(diag::DynamicNotProcedural) == 3);
+    CHECK(diags.size() == 9);
+}
