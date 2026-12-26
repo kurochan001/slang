@@ -371,7 +371,31 @@ bool AssertionExpr::checkAssertionCall(const CallExpression& call, const ASTCont
         }
     }
 
+    // An automatic variable may be gone when the subroutine runs.
+    auto checkAutomatic = [&](const Expression& arg, std::string_view formalName) {
+        bool anyBad = false;
+        arg.visitSymbolReferences([&](const Expression&, const Symbol& sym) {
+            if (auto var = sym.as_if<VariableSymbol>();
+                var && var->lifetime == VariableLifetime::Automatic &&
+                var->kind != SymbolKind::Field) {
+
+                auto& diag = context.addDiag(refArgCode, arg.sourceRange);
+                diag << sym.name << formalName;
+                diag.addNote(diag::NoteDeclarationHere, sym.location);
+                anyBad = true;
+            }
+        });
+        return !anyBad;
+    };
+
+    auto args = call.arguments();
     if (call.isSystemCall()) {
+        // The object of a built-in method, such as the queue of push_back, isn't
+        // one of its arguments [7.10.2], even though the method modifies it.
+        auto& method = *std::get<1>(call.subroutine).subroutine;
+        if (method.modifiesFirstArg && !method.name.starts_with('$') && !args.empty())
+            return checkAutomatic(*args[0], "this"sv);
+
         if (call.hasOutputArgs()) {
             context.addDiag(outArgCode, range);
             return false;
@@ -379,7 +403,6 @@ bool AssertionExpr::checkAssertionCall(const CallExpression& call, const ASTCont
     }
     else {
         auto& sub = *std::get<0>(call.subroutine);
-        auto args = call.arguments();
         size_t index = 0;
         for (auto& formal : sub.getArguments()) {
             if (formal->direction == ArgumentDirection::Out ||
@@ -391,19 +414,7 @@ bool AssertionExpr::checkAssertionCall(const CallExpression& call, const ASTCont
 
             if (formal->direction == ArgumentDirection::Ref) {
                 SLANG_ASSERT(index < args.size());
-                bool anyBad = false;
-                args[index]->visitSymbolReferences([&](const Expression&, const Symbol& sym) {
-                    if (auto var = sym.as_if<VariableSymbol>();
-                        var && var->lifetime == VariableLifetime::Automatic &&
-                        var->kind != SymbolKind::Field) {
-
-                        auto& diag = context.addDiag(refArgCode, args[index]->sourceRange);
-                        diag << sym.name << formal->name;
-                        diag.addNote(diag::NoteDeclarationHere, sym.location);
-                        anyBad = true;
-                    }
-                });
-                if (anyBad)
+                if (!checkAutomatic(*args[index], formal->name))
                     return false;
             }
 

@@ -2963,3 +2963,51 @@ endmodule
     CHECK(diags[1].code == diag::MatchItemNonConstSelect);
     CHECK(diags[2].code == diag::MatchItemNonConstSelect);
 }
+
+TEST_CASE("Built-in methods as match items and deferred actions") {
+    auto tree = SyntaxTree::fromText(R"(
+module m;
+    logic clk;
+    int v, q[$], d[], a[string];
+
+    cover property (@(posedge clk) (1, q.push_back(v), q.push_front(v + 1)));
+    cover property (@(posedge clk) (1, q.insert(0, v)) ##1 (1, q.delete(0), q.sort(), d.reverse()));
+    cover property (@(posedge clk) (1, a.delete("x"), a.delete()));
+
+    assert #0 (v > 1) else q.push_back(v);
+    always_comb assert final (v > 1) q.delete();
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+    NO_COMPILATION_ERRORS;
+}
+
+TEST_CASE("Built-in methods as match items and deferred actions -- errors") {
+    auto tree = SyntaxTree::fromText(R"(
+module m;
+    logic clk;
+    int v, q[$], a[int];
+
+    cover property (@(posedge clk) (1, q.pop_front()));
+    cover property (@(posedge clk) (1, a.first(v)));
+    cover property (@(posedge clk) (1, $cast(v, 1)));
+
+    function automatic void f();
+        int l[$];
+        assert #0 (v > 1) else l.push_back(v);
+    endfunction
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() >= 4);
+    CHECK(diags[0].code == diag::SubroutineMatchNonVoid);
+    CHECK(diags[1].code == diag::SubroutineMatchNonVoid);
+    CHECK(diags[2].code == diag::SubroutineMatchOutArg);
+    CHECK(diags.back().code == diag::DeferredAssertAutoRefArg);
+}
