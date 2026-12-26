@@ -1958,3 +1958,63 @@ endmodule
     auto& body = cross.membersOfType<CoverCrossBodySymbol>().front();
     CHECK(body.find<TypeAliasType>("CrossValType").getBitstreamWidth() == 8);
 }
+
+TEST_CASE("Default values of the arguments of a sample method") {
+    auto tree = SyntaxTree::fromText(R"(
+package p;
+    parameter int q = 4;
+endpackage
+
+module m;
+    function automatic int next_level(int by);
+        return by;
+    endfunction
+
+    localparam int one = 1;
+    covergroup cg with function sample(int a = next_level(one), int b = p::q);
+        coverpoint a;
+        coverpoint b;
+    endgroup
+
+    class C;
+        int prop;
+        function int get(); return prop; endfunction
+        covergroup inner with function sample(int a = one, int b = get());
+            coverpoint a;
+        endgroup
+        function new(); inner = new; endfunction
+    endclass
+
+    cg g = new;
+    C c = new;
+    initial begin
+        g.sample();
+        g.sample(, 3);
+        c.inner.sample();
+    end
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+    NO_COMPILATION_ERRORS;
+}
+
+TEST_CASE("Default values of the arguments of a sample method -- errors") {
+    auto tree = SyntaxTree::fromText(R"(
+module m;
+    covergroup cg with function sample(int a = later, int b = missing);
+        coverpoint a;
+    endgroup
+    int later;
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() == 2);
+    CHECK(diags[0].code == diag::UsedBeforeDeclared);
+    CHECK(diags[1].code == diag::UndeclaredIdentifier);
+}

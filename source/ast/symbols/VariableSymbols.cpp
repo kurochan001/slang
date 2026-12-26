@@ -367,6 +367,9 @@ bool FormalArgumentSymbol::mergeVariable(const VariableSymbol& variable) {
 static const Expression* EvaluatingPlaceholder = reinterpret_cast<const Expression*>(UINTPTR_MAX);
 
 const Expression* FormalArgumentSymbol::getDefaultValue() const {
+    if (defaultValSource)
+        return defaultValSource->getDefaultValue();
+
     auto scope = getParentScope();
     SLANG_ASSERT(scope);
 
@@ -417,6 +420,7 @@ FormalArgumentSymbol& FormalArgumentSymbol::clone(Compilation& comp) const {
     result->flags = flags;
     result->defaultVal = defaultVal;
     result->defaultValSyntax = defaultValSyntax;
+    result->defaultValSource = defaultValSource;
     result->getDeclaredType()->setLink(*getDeclaredType());
     return *result;
 }

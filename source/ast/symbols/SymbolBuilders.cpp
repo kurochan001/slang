@@ -62,7 +62,9 @@ FormalArgumentSymbol& MethodBuilder::copyArg(const FormalArgumentSymbol& fromArg
     auto arg = compilation.emplace<FormalArgumentSymbol>(fromArg.name, fromArg.location,
                                                          fromArg.direction, fromArg.lifetime);
     arg->flags = fromArg.flags;
-    arg->setDefaultValue(fromArg.getDefaultValue());
+    // The scope of the argument may not have a parent yet, so names
+    // in its default value can't be looked up here.
+    arg->setDefaultValueFrom(fromArg);
     symbol.addMember(*arg);
     args.push_back(arg);
 

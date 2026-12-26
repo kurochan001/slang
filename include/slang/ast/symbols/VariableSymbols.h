@@ -117,6 +117,10 @@ public:
         defaultValSyntax = nullptr;
     }
 
+    /// Takes the default value of another argument, which is bound in the scope
+    /// of that argument when it's first needed.
+    void setDefaultValueFrom(const FormalArgumentSymbol& source) { defaultValSource = &source; }
+
     const Expression* getDefaultValue() const;
 
     FormalArgumentSymbol& clone(Compilation& compilation) const;
@@ -138,6 +142,7 @@ private:
     const VariableSymbol* mergedVar = nullptr;
     const syntax::ExpressionSyntax* defaultValSyntax = nullptr;
     mutable const Expression* defaultVal = nullptr;
+    const FormalArgumentSymbol* defaultValSource = nullptr;
 };
 
 /// Represents a field member of a struct or union.
