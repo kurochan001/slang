@@ -7,6 +7,8 @@
 //------------------------------------------------------------------------------
 #include "slang/text/Glob.h"
 
+#include <algorithm>
+
 #include "slang/util/FlatMap.h"
 #include "slang/util/OS.h"
 #include "slang/util/String.h"
@@ -51,6 +53,7 @@ static bool matches(std::string_view str, std::string_view pattern) {
 
 static void iterDirectory(const fs::path& path, SmallVector<fs::path>& results, GlobMode mode) {
     std::error_code ec;
+    const size_t start = results.size();
     for (auto it = fs::directory_iterator(path.empty() ? "." : path,
                                           fs::directory_options::follow_directory_symlink |
                                               fs::directory_options::skip_permission_denied,
@@ -61,6 +64,11 @@ static void iterDirectory(const fs::path& path, SmallVector<fs::path>& results, 
             results.emplace_back(it->path());
         }
     }
+
+    // The order of a directory's entries is up to the file system. The order of source
+    // files matters, so give them by name, to get the same result on every host.
+    std::sort(results.begin() + start, results.end(),
+              [](const fs::path& a, const fs::path& b) { return a.native() < b.native(); });
 }
 
 static void iterDirectoriesRecursive(const fs::path& path, SmallVector<fs::path>& results,

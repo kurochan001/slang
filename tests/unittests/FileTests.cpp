@@ -165,6 +165,37 @@ TEST_CASE("Directory globbing") {
                  make_error_code(std::errc::not_a_directory), {});
 }
 
+TEST_CASE("Globbed files and directories come in the order of their names") {
+    std::error_code ec;
+    auto dir = fs::weakly_canonical(fs::temp_directory_path(ec), ec) / "slang_glob_order";
+    fs::remove_all(dir, ec);
+    for (auto name : {"b/m", "b/c", "a/z", "a/k", "a/B", "a/x10", "a/x9", "b/a/q", "b/a/d"}) {
+        fs::create_directories((dir / name).parent_path(), ec);
+        std::ofstream(dir / (std::string(name) + ".sv"));
+    }
+
+    auto names = [&](std::string_view pattern) {
+        SmallVector<fs::path> results;
+        svGlob(dir, pattern, GlobMode::Files, results, /* expandEnvVars */ false, ec);
+
+        std::string text;
+        for (auto& path : results)
+            text += path.lexically_relative(dir).generic_string() + " ";
+        return text;
+    };
+
+    CHECK(names("a/*.sv") == "a/B.sv a/k.sv a/x10.sv a/x9.sv a/z.sv ");
+    CHECK(names("a/") == "a/B.sv a/k.sv a/x10.sv a/x9.sv a/z.sv ");
+    CHECK(names("*/?.sv") == "a/B.sv a/k.sv a/z.sv b/c.sv b/m.sv ");
+
+    // The directories below a directory come before it.
+    auto text = names(".../?.sv");
+    CHECK(text.find("b/a/d.sv b/a/q.sv b/c.sv b/m.sv ") != std::string::npos);
+    CHECK(text.find("a/B.sv a/k.sv a/z.sv ") < text.find("b/a/d.sv "));
+
+    fs::remove_all(dir, ec);
+}
+
 TEST_CASE("File glob infinite recursion") {
     std::error_code ec;
     auto p = fs::temp_directory_path(ec);
