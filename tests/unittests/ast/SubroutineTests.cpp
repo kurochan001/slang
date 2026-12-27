@@ -901,6 +901,40 @@ endmodule
     NO_COMPILATION_ERRORS;
 }
 
+TEST_CASE("Hierarchical path of an extern iface method's implementation") {
+    auto tree = SyntaxTree::fromText(R"(
+interface I;
+    extern forkjoin task foo();
+endinterface
+
+module n(I a);
+    task a.foo();
+        begin : inner
+            static int x;
+        end
+    endtask
+endmodule
+
+module m;
+    I i1();
+    n n1(i1);
+    initial i1.foo();
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+    NO_COMPILATION_ERRORS;
+
+    auto& body = compilation.getRoot().lookupName<InstanceSymbol>("m.n1").body;
+    auto& foo = *body.membersOfType<SubroutineSymbol>().begin();
+    CHECK(foo.getHierarchicalPath() == "m.n1.a.foo");
+    CHECK(foo.find("inner")->getHierarchicalPath() == "m.n1.a.foo.inner");
+
+    // The method that the interface declares is found in the interface.
+    CHECK(compilation.getRoot().lookupName("m.i1.foo")->getHierarchicalPath() == "m.i1.foo");
+}
+
 TEST_CASE("Extern iface method for iface array") {
     auto tree = SyntaxTree::fromText(R"(
 interface I;

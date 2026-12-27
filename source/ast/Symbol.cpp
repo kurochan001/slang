@@ -15,6 +15,7 @@
 #include "slang/ast/symbols/MemberSymbols.h"
 #include "slang/ast/types/Type.h"
 #include "slang/ast/types/TypePrinter.h"
+#include "slang/syntax/AllSyntax.h"
 #include "slang/text/CharInfo.h"
 #include "slang/util/SmallMap.h"
 
@@ -151,6 +152,20 @@ static void getHierarchicalPathImpl(const Symbol& symbol, FormatBuffer& buffer,
         else
             buffer.append(text);
     };
+
+    // A method that a module defines for an interface is reached through the
+    // interface port that its declaration names [25.7.4].
+    if (current->kind == SymbolKind::Subroutine) {
+        auto node = current->getSyntax();
+        if (node && syntax::FunctionDeclarationSyntax::isKind(node->kind)) {
+            auto& name = *node->as<syntax::FunctionDeclarationSyntax>().prototype->name;
+            if (name.kind == syntax::SyntaxKind::ScopedName &&
+                name.as<syntax::ScopedNameSyntax>().separator.kind == parsing::TokenKind::Dot) {
+                addName(name.getFirstToken().valueText());
+                separator = "."sv;
+            }
+        }
+    }
 
     if (!current->name.empty())
         addName(current->name);
