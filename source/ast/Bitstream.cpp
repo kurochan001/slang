@@ -150,6 +150,10 @@ static DynamicSize dynamicBitstreamSize(const Type& type, BitstreamSizeMode mode
         }
 
         for (auto& prop : ct.properties()) {
+            // A static property belongs to the class, not to its objects [8.9].
+            if (prop.lifetime == VariableLifetime::Static)
+                continue;
+
             if (!handleField(prop))
                 return {};
         }

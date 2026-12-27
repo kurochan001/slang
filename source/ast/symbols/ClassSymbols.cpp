@@ -997,6 +997,10 @@ void ClassType::computeSize() const {
     uint64_t totalWidth = 0;
     bool hasDynamic = false;
     for (auto& prop : properties()) {
+        // A static property belongs to the class, not to its objects [8.9].
+        if (prop.lifetime == VariableLifetime::Static)
+            continue;
+
         uint64_t width = prop.getType().getBitstreamWidth();
         if (width == 0)
             hasDynamic = true;
@@ -1045,6 +1049,10 @@ void ClassType::computeCycles() const {
     cachedHasCycles = true;
 
     for (auto& prop : properties()) {
+        // A static property belongs to the class, not to its objects [8.9].
+        if (prop.lifetime == VariableLifetime::Static)
+            continue;
+
         if (typeHasCycles(prop.getType()))
             return;
     }

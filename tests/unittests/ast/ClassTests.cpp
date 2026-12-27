@@ -3555,6 +3555,62 @@ endclass
     CHECK(diags[0].code == diag::ClassPrivateMembersBitstream);
 }
 
+TEST_CASE("Static properties are no bits of an object") {
+    // A stream takes the data members of the object [11.4.14.1]; a static
+    // property belongs to the class [8.9].
+    auto tree = SyntaxTree::fromText(R"(
+class A;
+    static int count;
+    static real scale;
+    static local logic [2:0] hidden;
+    static A first;
+    byte b;
+endclass
+
+class B extends A;
+    static string s;
+    shortint i;
+endclass
+
+class C;
+    real r;
+    static int count;
+endclass
+
+localparam int ab = $bits(A);
+localparam int bb = $bits(B);
+
+module m;
+    A a;
+    B b;
+    C c;
+    byte r8;
+    logic [23:0] r24;
+
+    initial begin
+        r8 = byte'(a);
+        r8 = {>>{a}};
+        r24 = {>>{b}};
+        {>>{b}} = r24;
+        r8 = byte'(b);
+        r8 = {>>{c}};
+    end
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& unit = *compilation.getRoot().compilationUnits[0];
+    CHECK(unit.find<ParameterSymbol>("ab").getValue().integer() == 8);
+    CHECK(unit.find<ParameterSymbol>("bb").getValue().integer() == 24);
+
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() == 2);
+    CHECK(diags[0].code == diag::BadConversion);
+    CHECK(diags[1].code == diag::BadStreamExprType);
+}
+
 TEST_CASE("Using this keyword in class property intializer") {
     auto tree = SyntaxTree::fromText(R"(
 typedef class B;

@@ -272,6 +272,10 @@ bool isBitstreamTypeImpl(const Type& type, BitstreamMode mode) {
             return false;
 
         for (auto& prop : classType.properties()) {
+            // A static property belongs to the class, not to its objects [8.9].
+            if (prop.lifetime == VariableLifetime::Static)
+                continue;
+
             if (!isBitstreamTypeImpl(prop.getType(), mode))
                 return false;
         }
