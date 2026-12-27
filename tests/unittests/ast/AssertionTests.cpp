@@ -2964,6 +2964,46 @@ endmodule
     CHECK(diags[2].code == diag::MatchItemNonConstSelect);
 }
 
+TEST_CASE("Match items can assign members of local variables") {
+    // The target of a match item is a variable_lvalue, which includes member
+    // selects [A.8.5]; the variable that it is selected from has to be local [16.10].
+    auto tree = SyntaxTree::fromText(R"(
+class C; int f; endclass
+
+module top(input clk, input logic a, input int idx);
+    typedef struct packed { logic [3:0] hi; struct packed { logic x, y; } lo; } packed_t;
+    typedef struct { logic [3:0] hi; logic lo; } unpacked_t;
+    packed_t outer;
+    C c;
+
+    sequence s1;
+        packed_t p; packed_t [1:0] ps; unpacked_t u;
+        (a, p.hi = 1, p.hi[2] = a, p.lo.x = a, p.lo[0] ^= a) ##1
+            (a, ps[1].lo.y = a, u.hi[1:0] = 2, u.lo = a, p.hi++) ##1 p.lo.x;
+    endsequence
+
+    sequence s2;
+        packed_t p; packed_t [1:0] ps;
+        (a, outer.hi = 1) ##1 (a, c.f = 1) ##1 (a, p.hi[idx] = a) ##1
+            (a, ps[idx].hi = 1) ##1 a;
+    endsequence
+
+    assert property (@(posedge clk) s1);
+    assert property (@(posedge clk) s2);
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() == 4);
+    CHECK(diags[0].code == diag::LocalVarMatchItem);
+    CHECK(diags[1].code == diag::ClassMemberInAssertion);
+    CHECK(diags[2].code == diag::MatchItemNonConstSelect);
+    CHECK(diags[3].code == diag::MatchItemNonConstSelect);
+}
+
 TEST_CASE("Built-in methods as match items and deferred actions") {
     auto tree = SyntaxTree::fromText(R"(
 module m;

@@ -993,7 +993,21 @@ static std::span<const Expression* const> bindMatchItems(const SequenceMatchList
     };
 
     auto checkLocalVar = [&](const Expression& expr) {
-        auto sym = expr.getSymbolReference();
+        // A select of a member modifies the variable that holds the structure [A.8.5].
+        auto var = &expr;
+        while (true) {
+            if (var->kind == ExpressionKind::ElementSelect)
+                var = &var->as<ElementSelectExpression>().value();
+            else if (var->kind == ExpressionKind::RangeSelect)
+                var = &var->as<RangeSelectExpression>().value();
+            else if (var->kind == ExpressionKind::MemberAccess &&
+                     var->as<MemberAccessExpression>().member.kind == SymbolKind::Field)
+                var = &var->as<MemberAccessExpression>().value();
+            else
+                break;
+        }
+
+        auto sym = var->getSymbolReference();
         if (!sym || sym->kind != SymbolKind::LocalAssertionVar)
             context.addDiag(diag::LocalVarMatchItem, expr.sourceRange);
         else
