@@ -2419,6 +2419,13 @@ void Compilation::checkExternIfaceMethods(std::span<const MethodPrototypeSymbol*
             if (parent.kind == SymbolKind::GenerateBlock)
                 continue;
 
+            // The body that stands for a virtual interface's type is no instance
+            // [25.9], so nothing can be connected to it that defines the method.
+            if (parent.kind == SymbolKind::InstanceBody &&
+                parent.as<InstanceBodySymbol>().flags.has(InstanceFlags::Virtual)) {
+                continue;
+            }
+
             // Prototypes declared implicitly by a modport export only need an
             // implementation in modules connected to that modport [25.7],
             // which checkModportExports handles.

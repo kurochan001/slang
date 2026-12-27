@@ -842,6 +842,31 @@ endmodule
     CHECK(diags[10].code == diag::NotAnInterfaceOrPort);
 }
 
+TEST_CASE("Extern iface methods and virtual interfaces of the same type") {
+    auto tree = SyntaxTree::fromText(R"(
+interface I;
+    extern function int foo(int i);
+endinterface
+
+module n(I a);
+    function int a.foo(int i);
+        return i;
+    endfunction
+endmodule
+
+module m;
+    I i1();
+    n n1(i1);
+    virtual I v = i1;
+    initial $display(v.foo(3));
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+    NO_COMPILATION_ERRORS;
+}
+
 TEST_CASE("Extern iface method for iface array") {
     auto tree = SyntaxTree::fromText(R"(
 interface I;
