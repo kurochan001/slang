@@ -1202,8 +1202,8 @@ Token Lexer::lexNumericLiteral() {
 
         // If we had an overflow or underflow, errno is now ERANGE. We can't warn here in case
         // this turns out to actually be a hex literal. Have the token carry this info so someone
-        // can check it later if they care.
-        bool outOfRange = errno == ERANGE;
+        // can check it later if they care. A subnormal result can set errno too, but is in range.
+        bool outOfRange = errno == ERANGE && (value == 0 || !std::isfinite(value));
 
         return create(timeSuffix ? TokenKind::TimeLiteral : TokenKind::RealLiteral, value,
                       outOfRange, timeSuffix);

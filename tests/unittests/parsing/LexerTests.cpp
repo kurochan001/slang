@@ -769,6 +769,19 @@ TEST_CASE("Real literal (digit overflow)") {
     CHECK(token.numericFlags().outOfRange());
 }
 
+TEST_CASE("Real literal (subnormal)") {
+    // The library function that converts these may report them like an underflow.
+    for (auto text : {"4.9e-324", "1.0e-310", "2.2250738585072009e-308"}) {
+        Token token = lexToken(text);
+
+        CHECK(token.kind == TokenKind::RealLiteral);
+        CHECK_DIAGNOSTICS_EMPTY;
+
+        CHECK(token.realValue() > 0);
+        CHECK(!token.numericFlags().outOfRange());
+    }
+}
+
 TEST_CASE("Integer literal (not an exponent)") {
     auto& text = "32ef9";
     Token token = lexToken(text);
