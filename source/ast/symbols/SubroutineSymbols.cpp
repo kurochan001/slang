@@ -861,7 +861,9 @@ void SubroutineSymbol::connectExternInterfacePrototype() const {
 
     auto nameToken = syntax->as<FunctionDeclarationSyntax>().prototype->name->getFirstToken();
     auto ifaceName = nameToken.valueText();
-    auto symbol = scope->find(ifaceName);
+    // The definition can be in a generate block of the module that has the port,
+    // whose names are visible there [23.9].
+    auto symbol = Lookup::unqualified(*scope, ifaceName);
     if (!symbol) {
         if (!ifaceName.empty())
             scope->addDiag(diag::UndeclaredIdentifier, nameToken.range()) << ifaceName;

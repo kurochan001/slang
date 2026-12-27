@@ -867,6 +867,40 @@ endmodule
     NO_COMPILATION_ERRORS;
 }
 
+TEST_CASE("Extern iface method implemented in a generate block") {
+    auto tree = SyntaxTree::fromText(R"(
+interface I;
+    extern function int foo(int i);
+    extern forkjoin task bar();
+endinterface
+
+module n #(parameter int P = 1)(I a);
+    if (P > 0) begin : g
+        function int a.foo(int i);
+            return i;
+        endfunction
+        for (genvar i = 0; i < 2; i++) begin : h
+            task a.bar();
+            endtask
+        end
+    end
+endmodule
+
+module m;
+    I i1();
+    n n1(i1);
+    initial begin
+        $display(i1.foo(3));
+        i1.bar();
+    end
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+    NO_COMPILATION_ERRORS;
+}
+
 TEST_CASE("Extern iface method for iface array") {
     auto tree = SyntaxTree::fromText(R"(
 interface I;
