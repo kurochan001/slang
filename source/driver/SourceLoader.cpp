@@ -641,13 +641,13 @@ void SourceLoader::addFilesInternal(std::string_view pattern, const fs::path& ba
                 // If there is already a library for this entry and our rank is lower,
                 // we overrule it. If it's higher, we ignore. If it's a tie, we remember
                 // that fact for now and later we will issue an error if the tie is
-                // never resolved.
+                // never resolved. A library may name a file more than once.
                 if (!entry.library || rank < entry.libraryRank) {
                     entry.library = library;
                     entry.libraryRank = rank;
                     entry.secondLib = nullptr;
                 }
-                else if (rank == entry.libraryRank) {
+                else if (rank == entry.libraryRank && entry.library != library) {
                     entry.secondLib = library;
                 }
             }

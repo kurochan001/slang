@@ -996,3 +996,33 @@ TEST_CASE("Library map file path that can't be a path") {
     std::error_code ec;
     fs::remove(mapPath, ec);
 }
+
+TEST_CASE("Library maps may name a file more than once for one library") {
+    auto testDir = findTestDir();
+    auto mapPath = fs::temp_directory_path() / "slang_same_library.map";
+
+    auto errorsOf = [&](std::string_view text) {
+        std::ofstream(mapPath) << fmt::format(fmt::runtime(text), testDir);
+
+        SourceManager sm;
+        SourceLoader loader(sm);
+        loader.addLibraryMaps(getU8Str(mapPath), {}, {});
+        CHECK(!loader.loadAndParseSources({}).empty());
+
+        std::string result;
+        for (auto& error : loader.getErrors())
+            result += error;
+        return result;
+    };
+
+    CHECK(errorsOf("library l \"{0}test6.sv\", \"{0}test6.sv\";\n") == "");
+    CHECK(errorsOf("library l \"{0}test?.sv\";\nlibrary l \"{0}*6.sv\";\n") == "");
+
+    // Another library is still an error, also between two mentions of the first.
+    auto text = errorsOf("library l \"{0}test6.sv\";\nlibrary m \"{0}test6.sv\";\n"
+                         "library l \"{0}test6.sv\";\n");
+    CHECK(text.find("file matches multiple libraries ('l' and 'm')") != std::string::npos);
+
+    std::error_code ec;
+    fs::remove(mapPath, ec);
+}
