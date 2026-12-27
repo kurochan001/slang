@@ -2609,28 +2609,6 @@ static const Type* streamedUnionMember(const Type& type) {
     return fields.empty() ? nullptr : &fields[0]->getType();
 }
 
-// The width that a stream takes from a value of a fixed-size type. It differs from the
-// type's bit-stream width only for an untagged union, which gives its first member.
-static uint64_t fixedStreamWidth(const Type& type) {
-    auto& ct = type.getCanonicalType();
-    if (ct.kind == SymbolKind::FixedSizeUnpackedArrayType) {
-        auto& fsua = ct.as<FixedSizeUnpackedArrayType>();
-        return fixedStreamWidth(fsua.elementType) * fsua.range.width();
-    }
-
-    if (ct.isUnpackedStruct()) {
-        uint64_t width = 0;
-        for (auto field : ct.as<UnpackedStructType>().fields)
-            width += fixedStreamWidth(field->getType());
-        return width;
-    }
-
-    if (auto member = streamedUnionMember(ct))
-        return fixedStreamWidth(*member);
-
-    return ct.getBitstreamWidth();
-}
-
 // The bits of a stream operand that are known at compile time: a class handle
 // adds none, as a dynamically sized array adds none, and an untagged union adds
 // those of its first member.
@@ -2771,9 +2749,11 @@ Expression& StreamingConcatenationExpression::fromSyntax(
         std::optional<bitwidth_t> constantWithWidth;
         if (argSyntax->withRange) {
             // The expression before the with can be any one-dimensional unpacked array
-            // (including a queue).
+            // (including a queue) [11.4.14.4]. What a class handle gives is known only at
+            // run time, whatever the members of its class.
             if (!argType->isUnpackedArray() || argType->isAssociativeArray() ||
-                !argType->getArrayElementType()->isFixedSize()) {
+                (!argType->getArrayElementType()->isFixedSize() &&
+                 !argType->getArrayElementType()->isClass())) {
                 context.addDiag(diag::BadStreamWithType, arg.sourceRange);
                 return badResult();
             }
@@ -2812,7 +2792,7 @@ Expression& StreamingConcatenationExpression::fromSyntax(
         }
         else if (withExpr) {
             if (constantWithWidth) {
-                auto rangeBits = checkedMulU64(fixedStreamWidth(*argType->getArrayElementType()),
+                auto rangeBits = checkedMulU64(knownStreamWidth(*argType->getArrayElementType()),
                                                *constantWithWidth);
                 if (!rangeBits || rangeBits > Type::MaxBitWidth) {
                     context.addDiag(diag::ObjectTooLarge, withExpr->sourceRange);
@@ -2926,8 +2906,10 @@ bool StreamingConcatenationExpression::isFixedSize() const {
                 return false;
         }
         else if (stream.withExpr) {
-            if (!stream.constantWithWidth.has_value())
+            if (!stream.constantWithWidth.has_value() ||
+                holdsClassHandle(*stream.operand->type->getArrayElementType())) {
                 return false;
+            }
         }
         else {
             auto& type = *stream.operand->type;

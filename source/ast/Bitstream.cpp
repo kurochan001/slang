@@ -177,19 +177,22 @@ static DynamicSize dynamicBitstreamSize(const StreamingConcatenationExpression& 
         auto& operand = *stream.operand;
 
         if (stream.withExpr) {
-            // With expression creation checks for a fixed size type so
-            // we should always get a valid result here.
-            opSize = dynamicBitstreamSize(*operand.type->getArrayElementType(), mode);
-            SLANG_ASSERT(opSize);
-            SLANG_ASSERT(!opSize.multiplier);
+            // With expression creation checks for a type of a fixed size or a class, so
+            // only class handles, which may be null, give a multiplier here.
+            opSize = dynamicBitstreamSize(*operand.type->getArrayElementType(), mode,
+                                          /* inStream */ true);
+            if (!opSize)
+                return opSize;
+
+            SLANG_ASSERT(!opSize.multiplier || opSize.onlyHandles);
 
             if (stream.constantWithWidth) {
                 // Overflow is checked at stream expression creation time.
-                opSize.multiplier = 0;
                 opSize.fixed *= *stream.constantWithWidth;
             }
             else {
-                opSize.multiplier = opSize.fixed;
+                opSize.onlyHandles = opSize.multiplier > 0 && !opSize.fixed;
+                opSize.multiplier = std::gcd(opSize.multiplier, opSize.fixed);
                 opSize.fixed = 0;
             }
         }

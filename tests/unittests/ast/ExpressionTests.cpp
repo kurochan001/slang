@@ -5343,6 +5343,53 @@ endmodule
     CHECK(diags[2].code == diag::ConstantConversion);
 }
 
+TEST_CASE("Ranges of class handles in streams") {
+    // A null handle is skipped [11.4.14.1], so a range of handles has no size that
+    // is known at compile time, and its elements can be of any class [11.4.14.4].
+    auto tree = SyntaxTree::fromText(R"(
+class A;
+    byte b;
+endclass
+
+class B;
+    byte q[$];
+    B next;
+endclass
+
+module m(input int i);
+    A a[4];
+    A qa[$];
+    B b[4];
+    struct { byte f; A h; } s[4];
+    byte p[4];
+    string t[4];
+    byte r8;
+    logic [31:0] r32;
+
+    initial begin
+        r8 = {>>{a with [1:3]}};
+        r8 = {>>{qa with [i:3]}};
+        r32 = {>>{b with [0:1]}};
+        {>>{a with [0:1]}} = r8;
+        {>>{r8, b with [0+:2]}} = r32;
+        r8 = {>>{s with [1]}};
+        r8 = {>>{s with [0:1]}};
+        r8 = {>>{p with [0:1]}};
+        r32 = {>>{t with [0:1]}};
+    end
+endmodule
+)");
+
+    Compilation compilation;
+    compilation.addSyntaxTree(tree);
+
+    auto& diags = compilation.getAllDiagnostics();
+    REQUIRE(diags.size() == 3);
+    CHECK(diags[0].code == diag::BadStreamSize);
+    CHECK(diags[1].code == diag::BadStreamSize);
+    CHECK(diags[2].code == diag::BadStreamWithType);
+}
+
 TEST_CASE("Bits of non-bitstream types is an error") {
     auto tree = SyntaxTree::fromText(R"(
 module m;
