@@ -1,5 +1,9 @@
 slang - SystemVerilog Language Services
 =======================================
+
+We use AI to assist work on this fork. People decide specifications and acceptance. [AI policy](AI_POLICY.md)
+
+**Kirima fork** · Do not run, compare, reverse engineer or inspect commercial simulators or other commercial programs for comparison or verification, or ask others to do so. Do not use or post their output or diagnostics, including third-party results, anonymized summaries, attachments or links.
 ![](https://github.com/MikePopoloski/slang/workflows/CI%20Build/badge.svg)
 [![codecov](https://codecov.io/gh/MikePopoloski/slang/branch/master/graph/badge.svg)](https://codecov.io/gh/MikePopoloski/slang)
 [![PyPI](https://img.shields.io/pypi/v/pyslang.svg)](https://pypi.org/project/pyslang/)
