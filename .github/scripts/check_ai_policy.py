@@ -15,13 +15,16 @@ COMMON = "https://github.com/kurochan001/kirima-meta/blob/main/"
 # 文言の脱落を検出する。実際に何を実行したか、出力の由来は判定しない。
 COMMERCIAL_RULES = {
     "": (
-        "## Commercial simulators and other commercial programs",
+        "## Use of commercial simulators and other commercial EDA tools",
+        "- Running commercial simulators or other commercial electronic design automation (EDA) tools "
+        "for the purpose of development, investigation, comparison, or verification within this project",
         "Do not run or compare these products or ask others to do so.",
         "Do not reverse engineer, decompile, disassemble or inspect their internals.",
         "Do not use their output or diagnostics.",
     ),
     ".ja": (
-        "## 商用シミュレータと商用プログラム",
+        "## 商用シミュレータおよびその他の商用EDAツールの取り扱い",
+        "- 本プロジェクトの開発・調査・比較・検証を目的として、商用シミュレータやその他の商用EDAツールを実行すること",
         "実行も比較もせず、第三者にも依頼しません。",
         "リバースエンジニアリング、逆コンパイル、逆アセンブル、内部の調査を行いません。",
         "出力や診断を利用しません。",

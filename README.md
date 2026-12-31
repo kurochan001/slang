@@ -5,13 +5,13 @@ We use AI to assist work on this fork. People decide specifications and acceptan
 
 **Kirima fork**
 
-### Use of commercial simulators and other commercial programs
+### Use of commercial simulators and other commercial EDA tools
 
 Commercial software licenses may restrict reverse engineering, use of a product to develop competing products, and publication of comparisons and evaluation results.
 
 To avoid license violations, keep development independent and make verification reproducible, this project prohibits the following activities regardless of the license terms of any individual product.
 
-- Running commercial simulators or other commercial programs for comparison or verification
+- Running commercial simulators or other commercial electronic design automation (EDA) tools for the purpose of development, investigation, comparison, or verification within this project
 - Comparing behavior, performance or results with those of these products
 - Reverse engineering these products or investigating how they work internally
 - Asking a third party to perform any of the above activities

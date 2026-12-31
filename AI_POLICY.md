@@ -12,17 +12,13 @@ Apply these rules only to changes on the kirima fork. Preserve upstream authorsh
 - People decide specifications, existing test expectations, new dependencies and published text. Document the basis for changes that alter, remove or weaken existing expectations and commit them separately from implementation.
 - Implement from approved specifications. Keep GPL and LGPL source and private information out of implementation sessions. Record sources, revisions, tests run and anything unverified. Keep stricter local requirements in force.
 
-## Commercial simulators and other commercial programs
-
-This policy applies to people and AI during research, development, verification, benchmarking, review and reporting.
-
-### Use of commercial simulators and other commercial programs
+## Use of commercial simulators and other commercial EDA tools
 
 Commercial software licenses may restrict reverse engineering, use of a product to develop competing products, and publication of comparisons and evaluation results.
 
 To avoid license violations, keep development independent and make verification reproducible, this project prohibits the following activities regardless of the license terms of any individual product.
 
-- Running commercial simulators or other commercial programs for comparison or verification
+- Running commercial simulators or other commercial electronic design automation (EDA) tools for the purpose of development, investigation, comparison, or verification within this project
 - Comparing behavior, performance or results with those of these products
 - Reverse engineering these products or investigating how they work internally
 - Asking a third party to perform any of the above activities
@@ -34,7 +30,11 @@ Base implementation and verification on published standards and specifications, 
 
 ### Scope and reporting procedures
 
-- The rules also cover solvers and co-simulation programs used to investigate behavior. They apply even in private work and under approved research exceptions. Do not run or compare these products or ask others to do so.
+This policy applies to people and AI during research, development, verification, benchmarking, review and reporting.
+
+Ordinary use of general-purpose software such as spreadsheets and word processors is outside the scope of these rules. Do not use or post output or diagnostics from a covered product, even after copying them into a spreadsheet or another application.
+
+- Commercial EDA tools include commercial solvers and co-simulation tools used to verify electronic designs. These rules apply even in private work and under approved research exceptions. Do not run or compare these products or ask others to do so.
 - Do not reverse engineer, decompile, disassemble or inspect their internals.
 - Do not use their output or diagnostics. This includes logs, waveforms, images, generated files, measurements, timings and even a pass or fail verdict. Keep these results out of implementation decisions, test expectations, databases, AI inputs, commits, CI and documentation.
 - Do not accept this material in issues, pull requests, comments or discussions. If you receive it, do not quote or forward it. Stop any work that would rely on it and request an independent reproducer.
