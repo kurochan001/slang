@@ -1,16 +1,9 @@
 name: "Expected value change / 期待値の変更"
-description: "既存テストの期待値、許容差、性能上限の変更 / Propose changes to a test expectation, tolerance or performance limit."
+description: "Propose changes to a test expectation, tolerance or performance limit. / 既存テストの期待値、許容差、性能上限の変更"
 body:
   - type: markdown
     attributes:
       value: |
-        **商用シミュレータや比較・検証用の商用プログラムの出力・診断は投稿しないでください。**
-
-        本文、コメント、議論、添付、画像、波形、外部リンクには、第三者の結果、匿名化した抜粋や要約も含めないでください。
-        報告のために実行、比較、リバースエンジニアリング、内部調査を行わず、他の人にも依頼しないでください。
-        これらの製品の結果を期待値や実装判断の根拠にしないでください。
-        規格や仕様の節番号と自作の最小例を使い、自分の言葉で説明してください。規格本文や図、他人のコード、非公開情報は転載しないでください。
-
         **Exclude output and diagnostics from commercial simulators and other commercial programs used for comparison or verification.**
 
         This covers the issue, comments, discussions, attachments, screenshots, waveforms and links, including third-party results, anonymized excerpts and summaries.
@@ -18,50 +11,58 @@ body:
         Do not derive test expectations or implementation decisions from their results.
         Cite a clause or specification section and use your own words and minimal example. Omit standards text and figures, others' code and confidential information.
 
-        [投稿方針](https://github.com/kurochan001/slang/blob/kirimasim/93c005b9/AI_POLICY.ja.md#商用シミュレータと商用プログラム) · [Posting policy](https://github.com/kurochan001/slang/blob/kirimasim/93c005b9/AI_POLICY.md#commercial-simulators-and-other-commercial-programs)
+        **商用シミュレータや比較・検証用の商用プログラムの出力・診断は投稿しないでください。**
 
-        kirima フォークへの報告です。C++ 本体と pyslang のどちらが対象か、最小の入力をテキストで示し、提案では検討した代替案も説明してください。
+        本文、コメント、議論、添付、画像、波形、外部リンクには、第三者の結果、匿名化した抜粋や要約も含めないでください。
+        報告のために実行、比較、リバースエンジニアリング、内部調査を行わず、他の人にも依頼しないでください。
+        これらの製品の結果を期待値や実装判断の根拠にしないでください。
+        規格や仕様の節番号と自作の最小例を使い、自分の言葉で説明してください。規格本文や図、他人のコード、非公開情報は転載しないでください。
+
+        [Posting policy](https://github.com/kurochan001/slang/blob/kirimasim/93c005b9/AI_POLICY.md#commercial-simulators-and-other-commercial-programs) · [投稿方針](https://github.com/kurochan001/slang/blob/kirimasim/93c005b9/AI_POLICY.ja.md#商用シミュレータと商用プログラム)
 
         For this fork, distinguish the C++ library from pyslang, provide minimal input as text and describe alternatives considered for proposals.
 
-        脆弱性は公開 Issue に書かず、非公開で保守者に報告してください。 / Report vulnerabilities privately to maintainers.
+        kirima フォークへの報告です。C++ 本体と pyslang のどちらが対象か、最小の入力をテキストで示し、提案では検討した代替案も説明してください。
+
+        Report vulnerabilities privately to maintainers. / 脆弱性は公開 Issue に書かず、非公開で保守者に報告してください。
   - type: checkboxes
     id: posting-policy
     attributes:
-      label: "投稿前の確認 / Before posting"
+      label: "Before posting / 投稿前の確認"
       options:
-        - label: "商用製品の出力・診断を含めていません。コメント・添付にも含めません。 / I have excluded commercial output and diagnostics and will keep them out of comments and attachments."
+        - label: "I have excluded commercial output and diagnostics and will keep them out of comments and attachments. / 商用製品の出力・診断を含めていません。コメント・添付にも含めません。"
           required: true
   - type: input
     id: expectation
     attributes:
-      label: "対象の期待値 / Affected expectation"
-      description: "対象のリポジトリ、テストのパス、項目名を示してください。 / Identify the repository, test path and field."
+      label: "Affected expectation / 対象の期待値"
+      description: "Identify the repository, test path and field. / 対象のリポジトリ、テストのパス、項目名を示してください。"
     validations:
       required: true
   - type: textarea
     id: values
     attributes:
-      label: "現在の値と提案する値 / Current and proposed values"
-      description: "単位や条件を含めて変更前と変更後の値を示してください。 / Give both values, units and conditions."
+      label: "Current and proposed values / 現在の値と提案する値"
+      description: "Give both values, units and conditions. / 単位や条件を含めて変更前と変更後の値を示してください。"
     validations:
       required: true
   - type: textarea
     id: reason
     attributes:
-      label: "変更する理由 / Reason"
-      description: "仕様の節番号や計算を基に説明してください。性能の上限なら、何が測定値を変えたかも示してください。 / Explain the basis with clause references or calculations. For a performance limit, explain the change in measurements."
+      label: "Reason / 変更する理由"
+      description: "Explain the basis with clause references or calculations. For a performance limit, explain the change in measurements. / 仕様の節番号や計算を基に説明してください。性能の上限なら、何が測定値を変えたかも示してください。"
     validations:
       required: true
   - type: textarea
     id: evidence
     attributes:
-      label: "独立した根拠 / Independent evidence"
-      description: "解析解、参照モデル、投稿方針で認めたツールの版と再現手順などを記載してください。商用製品の出力・診断は除いてください。 / Give an analytic result, independent model or reproducible steps and approved tool versions. Exclude commercial output and diagnostics."
+      label: "Independent evidence / 独立した根拠"
+      description: "Give an analytic result, independent model or reproducible steps and approved tool versions. Exclude commercial output and diagnostics. / 解析解、参照モデル、投稿方針で認めたツールの版と再現手順などを記載してください。商用製品の出力・診断は除いてください。"
     validations:
       required: false
   - type: markdown
     attributes:
       value: |
-        既存の期待値の変更には人の判断が必要です。実装とは別のコミットにしてください。
         A person must decide whether to accept changes to existing expectations. Commit them separately from implementation.
+
+        既存の期待値の変更には人の判断が必要です。実装とは別のコミットにしてください。

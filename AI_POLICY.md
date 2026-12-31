@@ -1,6 +1,6 @@
 # AI-assisted development in slang
 
-[日本語](AI_POLICY.ja.md) · [Shared policy](https://github.com/kurochan001/kirima-meta/blob/main/AI_POLICY.md)
+[Shared policy](https://github.com/kurochan001/kirima-meta/blob/main/AI_POLICY.md) · [日本語](AI_POLICY.ja.md)
 
 **Version 1.1 · 2026-12-30** · This English text is the reference.
 

@@ -1,16 +1,9 @@
 name: "Bug report / 不具合の報告"
-description: "slang の動作が期待と異なる場合 / Report unexpected behavior in slang."
+description: "Report unexpected behavior in slang. / slang の動作が期待と異なる場合"
 body:
   - type: markdown
     attributes:
       value: |
-        **商用シミュレータや比較・検証用の商用プログラムの出力・診断は投稿しないでください。**
-
-        本文、コメント、議論、添付、画像、波形、外部リンクには、第三者の結果、匿名化した抜粋や要約も含めないでください。
-        報告のために実行、比較、リバースエンジニアリング、内部調査を行わず、他の人にも依頼しないでください。
-        これらの製品の結果を期待値や実装判断の根拠にしないでください。
-        規格や仕様の節番号と自作の最小例を使い、自分の言葉で説明してください。規格本文や図、他人のコード、非公開情報は転載しないでください。
-
         **Exclude output and diagnostics from commercial simulators and other commercial programs used for comparison or verification.**
 
         This covers the issue, comments, discussions, attachments, screenshots, waveforms and links, including third-party results, anonymized excerpts and summaries.
@@ -18,45 +11,52 @@ body:
         Do not derive test expectations or implementation decisions from their results.
         Cite a clause or specification section and use your own words and minimal example. Omit standards text and figures, others' code and confidential information.
 
-        [投稿方針](https://github.com/kurochan001/slang/blob/kirimasim/93c005b9/AI_POLICY.ja.md#商用シミュレータと商用プログラム) · [Posting policy](https://github.com/kurochan001/slang/blob/kirimasim/93c005b9/AI_POLICY.md#commercial-simulators-and-other-commercial-programs)
+        **商用シミュレータや比較・検証用の商用プログラムの出力・診断は投稿しないでください。**
 
-        kirima フォークへの報告です。C++ 本体と pyslang のどちらが対象か、最小の入力をテキストで示し、提案では検討した代替案も説明してください。
+        本文、コメント、議論、添付、画像、波形、外部リンクには、第三者の結果、匿名化した抜粋や要約も含めないでください。
+        報告のために実行、比較、リバースエンジニアリング、内部調査を行わず、他の人にも依頼しないでください。
+        これらの製品の結果を期待値や実装判断の根拠にしないでください。
+        規格や仕様の節番号と自作の最小例を使い、自分の言葉で説明してください。規格本文や図、他人のコード、非公開情報は転載しないでください。
+
+        [Posting policy](https://github.com/kurochan001/slang/blob/kirimasim/93c005b9/AI_POLICY.md#commercial-simulators-and-other-commercial-programs) · [投稿方針](https://github.com/kurochan001/slang/blob/kirimasim/93c005b9/AI_POLICY.ja.md#商用シミュレータと商用プログラム)
 
         For this fork, distinguish the C++ library from pyslang, provide minimal input as text and describe alternatives considered for proposals.
 
-        脆弱性は公開 Issue に書かず、非公開で保守者に報告してください。 / Report vulnerabilities privately to maintainers.
+        kirima フォークへの報告です。C++ 本体と pyslang のどちらが対象か、最小の入力をテキストで示し、提案では検討した代替案も説明してください。
+
+        Report vulnerabilities privately to maintainers. / 脆弱性は公開 Issue に書かず、非公開で保守者に報告してください。
   - type: checkboxes
     id: posting-policy
     attributes:
-      label: "投稿前の確認 / Before posting"
+      label: "Before posting / 投稿前の確認"
       options:
-        - label: "商用製品の出力・診断を含めていません。コメント・添付にも含めません。 / I have excluded commercial output and diagnostics and will keep them out of comments and attachments."
+        - label: "I have excluded commercial output and diagnostics and will keep them out of comments and attachments. / 商用製品の出力・診断を含めていません。コメント・添付にも含めません。"
           required: true
   - type: textarea
     id: what-happened
     attributes:
-      label: "起きたことと再現手順 / What happened and how to reproduce it"
-      description: "対象のリポジトリ、コマンド、自作の最小入力、実際の動作を示してください。商用製品の出力・診断は除いてください。 / Identify the repository, command, minimal input and actual behavior. Exclude commercial output and diagnostics."
+      label: "What happened and how to reproduce it / 起きたことと再現手順"
+      description: "Identify the repository, command, minimal input and actual behavior. Exclude commercial output and diagnostics. / 対象のリポジトリ、コマンド、自作の最小入力、実際の動作を示してください。商用製品の出力・診断は除いてください。"
     validations:
       required: true
   - type: textarea
     id: expected
     attributes:
-      label: "期待した動作 / Expected behavior"
-      description: "期待する結果と、該当する仕様や規格の節番号を示してください。比較の根拠は投稿方針に従ってください。 / Explain what you expected and cite the relevant section. Follow the posting policy for comparison evidence."
+      label: "Expected behavior / 期待した動作"
+      description: "Explain what you expected and cite the relevant section. Follow the posting policy for comparison evidence. / 期待する結果と、該当する仕様や規格の節番号を示してください。比較の根拠は投稿方針に従ってください。"
     validations:
       required: false
   - type: textarea
     id: environment
     attributes:
-      label: "環境 / Environment"
-      description: "対象のコミット、OS、CPU、使用したツールの版を記載し、個人のパスやホスト名は省いてください。 / Include the commit, OS, CPU and tool versions. Omit personal paths and hostnames."
+      label: "Environment / 環境"
+      description: "Include the commit, OS, CPU and tool versions. Omit personal paths and hostnames. / 対象のコミット、OS、CPU、使用したツールの版を記載し、個人のパスやホスト名は省いてください。"
     validations:
       required: false
   - type: textarea
     id: component
     attributes:
-      label: "対象と補足 / Component and context"
-      description: "C++ または pyslang、特殊な設定や検討した代替案を示してください。 / Specify C++ or pyslang, unusual settings and any alternatives considered."
+      label: "Component and context / 対象と補足"
+      description: "Specify C++ or pyslang, unusual settings and any alternatives considered. / C++ または pyslang、特殊な設定や検討した代替案を示してください。"
     validations:
       required: false

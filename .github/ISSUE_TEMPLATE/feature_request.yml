@@ -1,16 +1,9 @@
 name: "Feature request / 機能の要望"
-description: "新しい機能や使い方の提案 / Suggest a feature or workflow."
+description: "Suggest a feature or workflow. / 新しい機能や使い方の提案"
 body:
   - type: markdown
     attributes:
       value: |
-        **商用シミュレータや比較・検証用の商用プログラムの出力・診断は投稿しないでください。**
-
-        本文、コメント、議論、添付、画像、波形、外部リンクには、第三者の結果、匿名化した抜粋や要約も含めないでください。
-        報告のために実行、比較、リバースエンジニアリング、内部調査を行わず、他の人にも依頼しないでください。
-        これらの製品の結果を期待値や実装判断の根拠にしないでください。
-        規格や仕様の節番号と自作の最小例を使い、自分の言葉で説明してください。規格本文や図、他人のコード、非公開情報は転載しないでください。
-
         **Exclude output and diagnostics from commercial simulators and other commercial programs used for comparison or verification.**
 
         This covers the issue, comments, discussions, attachments, screenshots, waveforms and links, including third-party results, anonymized excerpts and summaries.
@@ -18,45 +11,52 @@ body:
         Do not derive test expectations or implementation decisions from their results.
         Cite a clause or specification section and use your own words and minimal example. Omit standards text and figures, others' code and confidential information.
 
-        [投稿方針](https://github.com/kurochan001/slang/blob/kirimasim/93c005b9/AI_POLICY.ja.md#商用シミュレータと商用プログラム) · [Posting policy](https://github.com/kurochan001/slang/blob/kirimasim/93c005b9/AI_POLICY.md#commercial-simulators-and-other-commercial-programs)
+        **商用シミュレータや比較・検証用の商用プログラムの出力・診断は投稿しないでください。**
 
-        kirima フォークへの報告です。C++ 本体と pyslang のどちらが対象か、最小の入力をテキストで示し、提案では検討した代替案も説明してください。
+        本文、コメント、議論、添付、画像、波形、外部リンクには、第三者の結果、匿名化した抜粋や要約も含めないでください。
+        報告のために実行、比較、リバースエンジニアリング、内部調査を行わず、他の人にも依頼しないでください。
+        これらの製品の結果を期待値や実装判断の根拠にしないでください。
+        規格や仕様の節番号と自作の最小例を使い、自分の言葉で説明してください。規格本文や図、他人のコード、非公開情報は転載しないでください。
+
+        [Posting policy](https://github.com/kurochan001/slang/blob/kirimasim/93c005b9/AI_POLICY.md#commercial-simulators-and-other-commercial-programs) · [投稿方針](https://github.com/kurochan001/slang/blob/kirimasim/93c005b9/AI_POLICY.ja.md#商用シミュレータと商用プログラム)
 
         For this fork, distinguish the C++ library from pyslang, provide minimal input as text and describe alternatives considered for proposals.
 
-        脆弱性は公開 Issue に書かず、非公開で保守者に報告してください。 / Report vulnerabilities privately to maintainers.
+        kirima フォークへの報告です。C++ 本体と pyslang のどちらが対象か、最小の入力をテキストで示し、提案では検討した代替案も説明してください。
+
+        Report vulnerabilities privately to maintainers. / 脆弱性は公開 Issue に書かず、非公開で保守者に報告してください。
   - type: checkboxes
     id: posting-policy
     attributes:
-      label: "投稿前の確認 / Before posting"
+      label: "Before posting / 投稿前の確認"
       options:
-        - label: "商用製品の出力・診断を含めていません。コメント・添付にも含めません。 / I have excluded commercial output and diagnostics and will keep them out of comments and attachments."
+        - label: "I have excluded commercial output and diagnostics and will keep them out of comments and attachments. / 商用製品の出力・診断を含めていません。コメント・添付にも含めません。"
           required: true
   - type: textarea
     id: feature
     attributes:
-      label: "希望する機能 / Requested feature"
-      description: "対象のコマンドや手順と、できるようにしたいことを説明してください。関連する仕様の節があれば示してください。 / Describe the command or workflow, the desired behavior and any relevant specification sections."
+      label: "Requested feature / 希望する機能"
+      description: "Describe the command or workflow, the desired behavior and any relevant specification sections. / 対象のコマンドや手順と、できるようにしたいことを説明してください。関連する仕様の節があれば示してください。"
     validations:
       required: true
   - type: textarea
     id: reason
     attributes:
-      label: "必要な理由 / Why it matters"
-      description: "どんな場面で何に困っているか、影響するリポジトリがあれば説明してください。 / Explain your use case, the problem and which repositories it affects."
+      label: "Why it matters / 必要な理由"
+      description: "Explain your use case, the problem and which repositories it affects. / どんな場面で何に困っているか、影響するリポジトリがあれば説明してください。"
     validations:
       required: true
   - type: textarea
     id: example
     attributes:
-      label: "自作の最小例 / Minimal example"
-      description: "必要に応じて、自分で書いた小さな入力例や操作手順を示してください。 / If useful, provide a small input or sequence of steps you wrote yourself."
+      label: "Minimal example / 自作の最小例"
+      description: "If useful, provide a small input or sequence of steps you wrote yourself. / 必要に応じて、自分で書いた小さな入力例や操作手順を示してください。"
     validations:
       required: false
   - type: textarea
     id: component
     attributes:
-      label: "対象と補足 / Component and context"
-      description: "C++ または pyslang、特殊な設定や検討した代替案を示してください。 / Specify C++ or pyslang, unusual settings and any alternatives considered."
+      label: "Component and context / 対象と補足"
+      description: "Specify C++ or pyslang, unusual settings and any alternatives considered. / C++ または pyslang、特殊な設定や検討した代替案を示してください。"
     validations:
       required: false

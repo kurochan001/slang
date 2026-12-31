@@ -1,16 +1,9 @@
 name: "Specification proposal / 仕様の提案"
-description: "仕様や計画の変更・追加 / Propose a specification or interface change."
+description: "Propose a specification or interface change. / 仕様や計画の変更・追加"
 body:
   - type: markdown
     attributes:
       value: |
-        **商用シミュレータや比較・検証用の商用プログラムの出力・診断は投稿しないでください。**
-
-        本文、コメント、議論、添付、画像、波形、外部リンクには、第三者の結果、匿名化した抜粋や要約も含めないでください。
-        報告のために実行、比較、リバースエンジニアリング、内部調査を行わず、他の人にも依頼しないでください。
-        これらの製品の結果を期待値や実装判断の根拠にしないでください。
-        規格や仕様の節番号と自作の最小例を使い、自分の言葉で説明してください。規格本文や図、他人のコード、非公開情報は転載しないでください。
-
         **Exclude output and diagnostics from commercial simulators and other commercial programs used for comparison or verification.**
 
         This covers the issue, comments, discussions, attachments, screenshots, waveforms and links, including third-party results, anonymized excerpts and summaries.
@@ -18,58 +11,66 @@ body:
         Do not derive test expectations or implementation decisions from their results.
         Cite a clause or specification section and use your own words and minimal example. Omit standards text and figures, others' code and confidential information.
 
-        [投稿方針](https://github.com/kurochan001/slang/blob/kirimasim/93c005b9/AI_POLICY.ja.md#商用シミュレータと商用プログラム) · [Posting policy](https://github.com/kurochan001/slang/blob/kirimasim/93c005b9/AI_POLICY.md#commercial-simulators-and-other-commercial-programs)
+        **商用シミュレータや比較・検証用の商用プログラムの出力・診断は投稿しないでください。**
 
-        kirima フォークへの報告です。C++ 本体と pyslang のどちらが対象か、最小の入力をテキストで示し、提案では検討した代替案も説明してください。
+        本文、コメント、議論、添付、画像、波形、外部リンクには、第三者の結果、匿名化した抜粋や要約も含めないでください。
+        報告のために実行、比較、リバースエンジニアリング、内部調査を行わず、他の人にも依頼しないでください。
+        これらの製品の結果を期待値や実装判断の根拠にしないでください。
+        規格や仕様の節番号と自作の最小例を使い、自分の言葉で説明してください。規格本文や図、他人のコード、非公開情報は転載しないでください。
+
+        [Posting policy](https://github.com/kurochan001/slang/blob/kirimasim/93c005b9/AI_POLICY.md#commercial-simulators-and-other-commercial-programs) · [投稿方針](https://github.com/kurochan001/slang/blob/kirimasim/93c005b9/AI_POLICY.ja.md#商用シミュレータと商用プログラム)
 
         For this fork, distinguish the C++ library from pyslang, provide minimal input as text and describe alternatives considered for proposals.
 
-        脆弱性は公開 Issue に書かず、非公開で保守者に報告してください。 / Report vulnerabilities privately to maintainers.
+        kirima フォークへの報告です。C++ 本体と pyslang のどちらが対象か、最小の入力をテキストで示し、提案では検討した代替案も説明してください。
+
+        Report vulnerabilities privately to maintainers. / 脆弱性は公開 Issue に書かず、非公開で保守者に報告してください。
   - type: checkboxes
     id: posting-policy
     attributes:
-      label: "投稿前の確認 / Before posting"
+      label: "Before posting / 投稿前の確認"
       options:
-        - label: "商用製品の出力・診断を含めていません。コメント・添付にも含めません。 / I have excluded commercial output and diagnostics and will keep them out of comments and attachments."
+        - label: "I have excluded commercial output and diagnostics and will keep them out of comments and attachments. / 商用製品の出力・診断を含めていません。コメント・添付にも含めません。"
           required: true
   - type: markdown
     attributes:
       value: |
-        保守者が提案を検討し、採用した変更を 対象の仕様や計画に反映してから実装に進みます。
         Maintainers review the proposal and record accepted changes in the project specification or plan before implementation.
+
+        保守者が提案を検討し、採用した変更を 対象の仕様や計画に反映してから実装に進みます。
   - type: input
     id: document
     attributes:
-      label: "対象の文書と節 / Document and section"
-      description: "変更する文書と節、または新しい節を追加する位置を指定してください。 / Identify the document and section or where a new section belongs."
-      placeholder: "文書名と節番号 / Document and section"
+      label: "Document and section / 対象の文書と節"
+      description: "Identify the document and section or where a new section belongs. / 変更する文書と節、または新しい節を追加する位置を指定してください。"
+      placeholder: "Document and section / 文書名と節番号"
     validations:
       required: true
   - type: input
     id: related-sections
     attributes:
-      label: "関連する規格・仕様の節 / Related clauses"
-      description: "規格名、版、節番号のみを示してください。 / Give only the name, edition and clause numbers."
+      label: "Related clauses / 関連する規格・仕様の節"
+      description: "Give only the name, edition and clause numbers. / 規格名、版、節番号のみを示してください。"
     validations:
       required: false
   - type: textarea
     id: proposal
     attributes:
-      label: "提案内容 / Proposal"
-      description: "何を追加・変更するか、既存の利用者や連携先への影響も含めて説明してください。 / Describe the change and its impact on existing users and integrations."
+      label: "Proposal / 提案内容"
+      description: "Describe the change and its impact on existing users and integrations. / 何を追加・変更するか、既存の利用者や連携先への影響も含めて説明してください。"
     validations:
       required: true
   - type: textarea
     id: rationale
     attributes:
-      label: "理由と根拠 / Rationale and evidence"
-      description: "仕様の解釈、独立した参照モデル、用途などで説明してください。比較には許可されたツールの版も示してください。 / Give your interpretation, an independent model or a use case. Identify the version of any approved tool used for comparison."
+      label: "Rationale and evidence / 理由と根拠"
+      description: "Give your interpretation, an independent model or a use case. Identify the version of any approved tool used for comparison. / 仕様の解釈、独立した参照モデル、用途などで説明してください。比較には許可されたツールの版も示してください。"
     validations:
       required: true
   - type: textarea
     id: example
     attributes:
-      label: "自作の最小例 / Minimal example"
-      description: "必要に応じて、自分で書いた小さな入力例や操作手順を示してください。 / If useful, provide a small input or sequence of steps you wrote yourself."
+      label: "Minimal example / 自作の最小例"
+      description: "If useful, provide a small input or sequence of steps you wrote yourself. / 必要に応じて、自分で書いた小さな入力例や操作手順を示してください。"
     validations:
       required: false
