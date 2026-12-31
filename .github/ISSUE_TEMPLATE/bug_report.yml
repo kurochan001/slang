@@ -4,20 +4,46 @@ body:
   - type: markdown
     attributes:
       value: |
-        **Do not use or post output or diagnostics from commercial simulators or other commercial programs used for comparison or verification.**
+        **Before posting**
 
-        This policy helps us avoid license violations, keep development independent and make verification reproducible.
-        Do not run, compare, reverse engineer or inspect these products for a report or ask others to do so.
-        Exclude third-party results, anonymized excerpts and summaries. This applies to issues, comments, discussions, attachments, screenshots, waveforms and external links.
-        Do not derive test expectations or implementation decisions from these results.
-        Cite a clause or specification section and use your own words and minimal example. Omit standards text and figures, others' code and confidential information.
+        ### Use of commercial simulators and other commercial programs
 
-        **商用シミュレータや、比較・検証に用いるその他の商用プログラムの出力や診断情報を利用したり、投稿したりしないでください。**
+        Commercial software licenses may restrict reverse engineering, use of a product to develop competing products, and publication of comparisons and evaluation results.
 
-        この方針の目的は、ライセンス契約への抵触を避け、開発の独立性と検証の再現性を確保することです。
-        報告のために製品を実行したり、動作や結果を比較したりしないでください。リバースエンジニアリングや内部調査も禁止します。これらの作業を第三者に依頼しないでください。
-        第三者の結果や匿名化した抜粋・要約も対象です。本文、コメント、議論に含めないでください。添付ファイル、画像、波形、外部リンクでの共有も禁止します。
-        これらの結果をテストの期待値や実装判断の根拠にしないでください。
+        To avoid license violations, keep development independent and make verification reproducible, this project prohibits the following activities regardless of the license terms of any individual product.
+
+        - Running commercial simulators or other commercial programs for comparison or verification
+        - Comparing behavior, performance or results with those of these products
+        - Reverse engineering these products or investigating how they work internally
+        - Asking a third party to perform any of the above activities
+        - Using or posting output or diagnostics from these products
+
+        This prohibition also covers third-party results, anonymized excerpts and summaries. Sharing this material through file attachments or external links is also prohibited.
+
+        Base implementation and verification on published standards and specifications, minimal examples you create to reproduce the behavior, analytical solutions, independent reference models and open-source tools approved by the project.
+
+        For reports, do not run, compare, reverse engineer or inspect these products or ask others to do so. Do not base test expectations or implementation decisions on their results. Keep them out of issues, comments, discussions, screenshots and waveforms.
+        Cite the relevant clause or specification section and provide a minimal example you wrote. Use your own words. Omit standards text and figures, others' code and confidential information.
+
+        ### 商用シミュレータおよび商用プログラムの取り扱い
+
+        商用製品のライセンス契約では、リバースエンジニアリング、競合製品の開発を目的とした利用、比較・評価結果の公開などが制限されている場合があります。
+
+        本プロジェクトでは、ライセンス契約への抵触を防ぎ、開発の独立性と検証の再現性を確保するため、個々の製品のライセンス条件にかかわらず、以下の行為を禁止します。
+
+        - 商用シミュレータや、比較・検証を目的としたその他の商用プログラムの実行
+        - これらの製品との動作・性能・実行結果の比較
+        - リバースエンジニアリングや内部動作の調査
+        - 上記の行為を第三者に依頼すること
+        - これらの製品の出力や診断情報を利用・投稿すること
+
+        第三者が取得した結果や、匿名化した抜粋・要約も禁止の対象です。ファイルの添付や外部リンクによる共有も禁止します。
+
+        実装や検証の根拠には、公開された規格・仕様、自作の最小再現例、解析解、独立した参照モデル、プロジェクトが認めたオープンソースツールを使用してください。
+
+        **投稿時の補足**
+
+        第三者の結果を含め、これらの製品の出力や診断情報を本文、コメント、議論、画像、波形に含めず、テストの期待値や実装判断の根拠にしないでください。
         規格や仕様の節番号と自作の最小例を使い、自分の言葉で説明してください。規格本文や図、他人のコード、非公開情報は転載しないでください。
 
         [Posting policy](https://github.com/kurochan001/slang/blob/kirimasim/93c005b9/AI_POLICY.md#commercial-simulators-and-other-commercial-programs) · [投稿方針](https://github.com/kurochan001/slang/blob/kirimasim/93c005b9/AI_POLICY.ja.md#商用シミュレータと商用プログラム)
