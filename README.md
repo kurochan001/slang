@@ -5,6 +5,10 @@ We use AI to assist work on this fork. People decide specifications and acceptan
 
 **Kirima fork**
 
+Building this fork requires Python 3.12 or later. The Python bindings target the CPython 3.12 stable ABI.
+
+このフォークのビルドには Python 3.12 以降が必要です。Python バインディングには CPython 3.12 の安定 ABI を使います。
+
 ### Use of commercial simulators and other commercial EDA tools
 
 Commercial software licenses may restrict reverse engineering, use of a product to develop competing products, and publication of comparisons and evaluation results.
