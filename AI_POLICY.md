@@ -14,10 +14,16 @@ Apply these rules only to changes on the kirima fork. Preserve upstream authorsh
 
 ## Commercial simulators and other commercial programs
 
-These rules apply to people and AI during research, development, verification, benchmarking, review and reporting. They cover commercial simulators and other commercial programs used to investigate behavior, compare results or verify a design or implementation, including solvers and co-simulation programs.
+Commercial software licenses may restrict reverse engineering, use of a product to develop competing products, or publication of benchmark results. To avoid license violations, keep development independent and make verification reproducible, we apply the following rules even when a particular license permits these activities.
 
-- Do not run or compare these products or ask others to do so. Do not reverse engineer, decompile, disassemble or inspect their internals.
-- Do not use their output or diagnostics. This includes logs, waveforms, images, generated files, measurements, timings and even a pass or fail verdict. It applies to third-party results, anonymized excerpts and summaries. Private work and research exceptions follow the same rule.
-- Keep these results out of implementation decisions, test expectations, databases, AI inputs, commits, CI and documentation. Do not accept them in issues, pull requests, comments or discussions, including attachments and external links. If received, do not quote or forward them. Stop work that would rely on them and request an independent reproducer.
+These rules cover commercial simulators and other commercial programs used to investigate behavior, compare results or verify a design or implementation, including solvers and co-simulation programs. They apply to people and AI during research, development, verification, benchmarking, review and reporting.
 
-Use clause references with explanations in your own words, minimal examples you wrote, analytic solutions, independent reference models and results from project-approved open-source tools. Leave results of unknown origin unused and mark the point unverified. This is a project operating policy. It makes no claim about a product's terms or anyone's license status.
+- **Execution and comparison** — Do not run or compare these products or ask others to do so.
+- **Internal inspection** — Do not reverse engineer, decompile, disassemble or inspect their internals. Do not ask anyone else to do this work.
+- **Output and diagnostics** — Do not use their output or diagnostics. This includes logs, waveforms, images, generated files, measurements, timings and even a pass or fail verdict. The same rule covers third-party results, anonymized excerpts and summaries. It applies even in private work and under approved research exceptions.
+- **Implementation and verification** — Keep these results out of implementation decisions, test expectations, databases, AI inputs, commits, CI and documentation.
+- **Reporting and sharing** — Do not post or accept this material in issues, pull requests, comments or discussions. This includes attachments and external links. If you receive it, do not quote or forward it. Stop any work that would rely on it and request an independent reproducer.
+
+Use clause references with explanations in your own words, minimal examples you wrote, analytic solutions, independent reference models and results from project-approved open-source tools. Leave results of unknown origin unused and mark the point unverified.
+
+This is a project operating policy. It makes no claim about a product's terms or anyone's license status.

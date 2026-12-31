@@ -4,18 +4,20 @@ body:
   - type: markdown
     attributes:
       value: |
-        **Exclude output and diagnostics from commercial simulators and other commercial programs used for comparison or verification.**
+        **Do not use or post output or diagnostics from commercial simulators or other commercial programs used for comparison or verification.**
 
-        This covers the issue, comments, discussions, attachments, screenshots, waveforms and links, including third-party results, anonymized excerpts and summaries.
+        This policy helps us avoid license violations, keep development independent and make verification reproducible.
         Do not run, compare, reverse engineer or inspect these products for a report or ask others to do so.
-        Do not derive test expectations or implementation decisions from their results.
+        Exclude third-party results, anonymized excerpts and summaries. This applies to issues, comments, discussions, attachments, screenshots, waveforms and external links.
+        Do not derive test expectations or implementation decisions from these results.
         Cite a clause or specification section and use your own words and minimal example. Omit standards text and figures, others' code and confidential information.
 
-        **商用シミュレータや比較・検証用の商用プログラムの出力・診断は投稿しないでください。**
+        **商用シミュレータや、比較・検証に用いるその他の商用プログラムの出力や診断情報を利用したり、投稿したりしないでください。**
 
-        本文、コメント、議論、添付、画像、波形、外部リンクには、第三者の結果、匿名化した抜粋や要約も含めないでください。
-        報告のために実行、比較、リバースエンジニアリング、内部調査を行わず、他の人にも依頼しないでください。
-        これらの製品の結果を期待値や実装判断の根拠にしないでください。
+        この方針の目的は、ライセンス契約への抵触を避け、開発の独立性と検証の再現性を確保することです。
+        報告のために製品を実行したり、動作や結果を比較したりしないでください。リバースエンジニアリングや内部調査も禁止します。これらの作業を第三者に依頼しないでください。
+        第三者の結果や匿名化した抜粋・要約も対象です。本文、コメント、議論に含めないでください。添付ファイル、画像、波形、外部リンクでの共有も禁止します。
+        これらの結果をテストの期待値や実装判断の根拠にしないでください。
         規格や仕様の節番号と自作の最小例を使い、自分の言葉で説明してください。規格本文や図、他人のコード、非公開情報は転載しないでください。
 
         [Posting policy](https://github.com/kurochan001/slang/blob/kirimasim/93c005b9/AI_POLICY.md#commercial-simulators-and-other-commercial-programs) · [投稿方針](https://github.com/kurochan001/slang/blob/kirimasim/93c005b9/AI_POLICY.ja.md#商用シミュレータと商用プログラム)
