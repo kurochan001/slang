@@ -3,11 +3,9 @@ slang - SystemVerilog Language Services
 
 We use AI to assist work on this fork. People decide specifications and acceptance. [AI policy](AI_POLICY.md)
 
+[Fork policy in Japanese](AI_POLICY.ja.md) · [Fork build requirements](#project-overview) · [Upstream contributions](CONTRIBUTING.md)
+
 **Kirima fork**
-
-Building this fork requires Python 3.12 or later. The Python bindings target the CPython 3.12 stable ABI.
-
-このフォークのビルドには Python 3.12 以降が必要です。Python バインディングには CPython 3.12 の安定 ABI を使います。
 
 ### Use of commercial simulators and other commercial EDA tools
 
@@ -24,6 +22,14 @@ To avoid license violations, keep development independent and make verification 
 This prohibition also covers third-party results, anonymized excerpts and summaries. Sharing this material through file attachments or external links is also prohibited.
 
 Base implementation and verification on published standards and specifications, minimal examples you create to reproduce the behavior, analytical solutions, independent reference models and open-source tools approved by the project.
+
+## Project overview
+
+Building this fork requires Python 3.12 or later. The Python bindings target the CPython 3.12 stable ABI.
+
+このフォークのビルドには Python 3.12 以降が必要です。Python バインディングには CPython 3.12 の安定 ABI を使います。
+
+**Upstream README**
 
 ![](https://github.com/MikePopoloski/slang/workflows/CI%20Build/badge.svg)
 [![codecov](https://codecov.io/gh/MikePopoloski/slang/branch/master/graph/badge.svg)](https://codecov.io/gh/MikePopoloski/slang)
